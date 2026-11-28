@@ -1,1 +1,152 @@
-# BC_Hacks26
+# Race Engineer — FSAE EV
+
+A digital race engineer for Formula Student Electric endurance racing: an energy
+strategy engine, a driver cockpit, and a pit-wall replay system built as one
+platform rather than a demo script.
+
+This repository is the BC Hacks FSAE EV Energy Strategy submission, but the
+competition module is deliberately just one consumer of the platform. The
+strategy engine has no dependency on the web stack, the UI has no strategy logic
+in it, and every stage of the control pipeline is a replaceable object.
+
+```
+┌──────────────────────────── engine (Python, dependency-free) ───────────────────────────┐
+│ telemetry → TelemetryFilter → EnergyPredictor → EnergyBudgetManager → LiftPlanner        │
+│            → Hysteresis → DriverStateResolver → StrategyDecision { lift_cue, mode, cue } │
+└───────────────┬───────────────────────────────────────────────┬─────────────────────────┘
+                │                                               │
+      BC Hacks step() adapter                          FastAPI replay service
+                │                                               │
+     official judging harness                        ┌──────────┴──────────┐
+                                                     │                     │
+                                              Driver cockpit      Engineering dashboard
+                                              (intent only)       (why the cue fired)
+```
+
+## The two interfaces
+
+**Driver cockpit** — what a driver sees at 200 km/h. It is not a telemetry
+dashboard. The primary element is a fixed driver cue that only changes state:
+solid green (push), breathing amber (lift and coast), breathing red (energy
+critical). Speed, lap, SoC, predicted finish SoC, distance to braking and the
+strategy mode stay visible and quiet. Implementation: `frontend/src/components/cockpit`.
+
+**Engineering dashboard** — the pit-wall surface. Replay transport and scrubber,
+synchronised SoC / voltage / current / power channels against the unmanaged
+baseline, a lift-cue timeline, the current decision with the rule that fired,
+track map with braking zones, and a per-lap ledger. Implementation:
+`frontend/src/components/dashboard`.
+
+Both views read the same replay frame stream, so they can never disagree.
+
+## Quick start
+
+Requirements: Python 3.11+, Node 20+.
+
+```bash
+# 1. Python environment
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+
+# 2. Reference datasets (synthetic, see datasets/README.md)
+.venv/bin/python scripts/generate_datasets.py
+
+# 3. Backend — terminal A
+PYTHONPATH=strategy:backend .venv/bin/python -m uvicorn race_engineer.main:app \
+  --host 0.0.0.0 --port 8000
+
+# 4. Cockpit — terminal B
+cd frontend && npm install && npm run dev
+```
+
+Open <http://localhost:3000>. The Vite dev server proxies `/api` to port 8000.
+`make api`, `make web`, `make data`, `make test` wrap the same commands.
+
+## Repository layout
+
+```
+strategy/fsae_strategy/     control engine (no I/O, no web dependencies)
+  core/                     typed contracts, vehicle + pack model, constants
+  input/                    telemetry conditioning
+  energy/                   prediction and per-lap budgeting policies
+  planning/                 track intelligence and lift-and-coast planning
+  control/                  hysteresis, driver state policy
+  analysis/                 per-lap analysis
+  replay/                   transport-agnostic playback state machine
+  engine.py                 composition root — the only import consumers need
+  bc_hacks.py               competition adapter (dictionary marshalling only)
+
+backend/race_engineer/      FastAPI platform API
+  datasets.py               dataset discovery + robust CSV ingestion
+  simulation/plant.py       reference longitudinal plant (physics, not controller)
+  simulation/runner.py      closed-loop replay assembly + baseline run
+  services/                 orchestration and memoisation
+  api/                      HTTP surface
+
+frontend/src/               React + TypeScript cockpit and dashboard
+shared/src/contracts.ts     wire contracts used by the client
+datasets/                   track + telemetry CSVs and their provenance
+scripts/                    reproducible dataset generator
+docs/                       architecture, strategy, HMI doctrine, API, roadmap
+team_submission.py          BC Hacks entry point — forwards to the engine
+```
+
+## Strategy at a glance
+
+The first implementation is intentionally simple and deliberately easy to
+replace. It answers one question at 10 Hz: *should the driver lift now?*
+
+1. **Filter** — EMA plus spike rejection on voltage/current so noisy telemetry
+   never reaches a decision.
+2. **Predict** — rolling least-squares energy rate extrapolated over the
+   remaining distance at the driver's observed average speed.
+3. **Budget** — cumulative energy allowance normalised by distance. The stint is
+   planned to finish at 5 % SoC, 3 % above the 2 % sporting reserve.
+4. **Plan** — save-mode is latched with hysteresis; a cue is issued only inside a
+   braking-zone approach window (12–82 m), never under braking or in tight
+   corners.
+5. **Present** — the cue maps to green / amber / red with urgency expressed as
+   breathing amplitude, never as flicker.
+
+Every threshold is exposed in `StrategyConfig` and narrated in the dashboard's
+decision panel. Full rationale and tuning table: [docs/strategy.md](docs/strategy.md).
+
+## BC Hacks integration
+
+`team_submission.py` exposes the required `step(telemetry, track)` and forwards
+straight to `StrategyEngine`. There is no duplicated logic, so the judges run the
+same controller the cockpit shows.
+
+The organiser harness (`test.py`) is supplied separately by BC Hacks. Place it at
+the repository root next to `team_submission.py` and run:
+
+```bash
+python test.py --strategy team_submission.py --data-dir datasets
+```
+
+The strategy executes in well under 1 ms per call (tested in
+`strategy/tests/test_strategy_behaviour.py`), against a 100 ms budget.
+
+## Datasets
+
+The public reference telemetry is distributed by the organisers, not the
+repository. `scripts/generate_datasets.py` produces a deterministic synthetic set
+with the exact published column contract and stints calibrated to the energy
+totals in the challenge brief. Drop the official CSVs into `datasets/` with the
+same names to replace them. Details and caveats: [datasets/README.md](datasets/README.md).
+
+## Quality gates
+
+```bash
+PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 28 tests
+.venv/bin/python -m ruff check strategy backend scripts   # lint
+cd frontend && npm run build                              # typecheck + bundle
+```
+
+## Documentation
+
+- [Architecture and extension points](docs/architecture.md)
+- [Strategy engine reference](docs/strategy.md)
+- [Driver HMI doctrine](docs/hmi.md)
+- [API contract](docs/api.md)
+- [Roadmap](docs/roadmap.md)

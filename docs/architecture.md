@@ -80,8 +80,16 @@ same run.
 - `hooks/useReplayClock.ts` owns transport state (play, pause, step, seek,
   speed). Its semantics mirror `fsae_strategy.replay.ReplayController`, which is
   the canonical implementation and is unit tested.
+- `simulation/trackPath.ts` turns lap distance into a 3D pose (position, yaw,
+  curvature) by interpolating the supplied track polyline.
+- `components/cockpit/scene` is the 3D driver simulation: chassis, suspension,
+  steering wheel, cue LEDs, circuit. It reads a fractional frame ref inside
+  `useFrame`, so the scene animates at display rate without React re-renders.
 - `components/cockpit` renders intent only. It contains no thresholds.
-- `components/dashboard` renders analysis and the strategy's own explanation.
+- `components/dashboard` renders analysis and the strategy's own explanation:
+  decision engine, energy ledger, lift timeline, animated track map, lap ledger.
+- `lib/energy.ts` derives the presentation metrics (margins, budgets, decision
+  chain) from frame fields; it never invents a value.
 
 The cue colour, urgency and breathing period arrive in the frame from the
 strategy layer (`driver_state`), so the HMI doctrine is enforced in one place:

@@ -53,7 +53,8 @@ payload, so they are always synchronised.
                  "minVoltageV": 395.0, "maxPowerKw": 61.4,
                  "liftDutyPct": 7.3, "cueCount": 56, ... },
   "track":     { "lengthM": 994, "points": [...], "zones": [...], "corners": [...] },
-  "strategy":  { "version": "1.0.0", "targetFinishSocPct": 5.0, "approachWindowM": [12, 82], ... }
+  "strategy":  { "version": "1.0.0", "targetFinishSocPct": 5.0, "approachWindowM": [12, 82],
+                 "liftBandM": [12, 90], "baseLiftM": 50, "governor": { ... }, ... }
 }
 ```
 
@@ -75,6 +76,22 @@ payload, so they are always synchronised.
 | `budgetDeviationKwh`, `budgetStatus`, `saveRequired` | number/enum/bool | budgeting state |
 | `inLiftWindow`, `distToNextBrakeM`, `cornerRadiusM`, `brakingZone`, `sector` | | spatial context |
 | `baselineSocPct`, `baselineEnergyKwh`, `baselineSpeedKmh`, `baselineVoltageV` | number | unmanaged comparison run |
+| `gLat`, `gLong` | number | lateral / longitudinal acceleration in g, derived from curvature and the plant step |
+| `liftDistanceM`, `remainingLiftM` | number | governor recommendation and coast left at this instant |
+| `energyDeficitKwh`, `expectedEnergyKwh` | number | deviation from plan and the allowance at this distance |
+| `confidencePct`, `compliancePct` | number | governor confidence and share of cues the driver answered |
+| `nextBrakeAtM` | number | absolute lap distance of the next braking zone |
+
+`session.budget` carries the figures that do not change during the stint:
+
+```json
+{ "capacityKwh": 5.04, "usableKwh": 4.61, "targetFinishKwh": 0.252,
+  "lapBudgetKwh": 0.21, "targetFinishSocPct": 5.0, "reserveFloorPct": 2.0,
+  "startSocPct": 93.55, "trackLengthM": 994.0 }
+```
+
+`strategy.governor` exposes the adaptive loop's tuning (`deadbandKwh`,
+`slewMPerS`, `gainMPerKwh`, `maturityS`) so the dashboard can explain it.
 
 Times are simulated, not CSV timestamps: coasting costs time, so the replay's lap
 times reflect the strategy's pace.

@@ -11,8 +11,8 @@ in it, and every stage of the control pipeline is a replaceable object.
 
 ```
 ┌──────────────────────────── engine (Python, dependency-free) ───────────────────────────┐
-│ telemetry → TelemetryFilter → EnergyPredictor → EnergyBudgetManager → LiftPlanner        │
-│            → Hysteresis → DriverStateResolver → StrategyDecision { lift_cue, mode, cue } │
+│ telemetry → TelemetryFilter → EnergyPredictor → EnergyBudgetManager → EnergyGovernor     │
+│            → LiftPlanner → Hysteresis → DriverStateResolver → StrategyDecision { cue }   │
 └───────────────┬───────────────────────────────────────────────┬─────────────────────────┘
                 │                                               │
       BC Hacks step() adapter                          FastAPI replay service
@@ -25,19 +25,26 @@ in it, and every stage of the control pipeline is a replaceable object.
 
 ## The two interfaces
 
-**Driver cockpit** — what a driver sees at 200 km/h. It is not a telemetry
-dashboard. The primary element is a fixed driver cue that only changes state:
-solid green (push), breathing amber (lift and coast), breathing red (energy
-critical). Speed, lap, SoC, predicted finish SoC, distance to braking and the
-strategy mode stay visible and quiet. Implementation: `frontend/src/components/cockpit`.
+**Driver cockpit** — a real-time 3D Formula SAE cockpit rendered with React
+Three Fiber: spaceframe, sidepods, nose, outboard front suspension, compact
+steering wheel and a digital dash. The circuit is the supplied track geometry,
+moving under a car fixed at the driver's eye, so the camera genuinely drives the
+lap and leans with lateral g. The only changing element is a seven-LED cue bar
+at the top centre of the wheel: steady green (push), slow amber breath (lift),
+faster red breath (critical). The dash carries speed, strategy, distance to
+braking and a pack bar — nothing else. Implementation:
+`frontend/src/components/cockpit`.
 
-**Engineering dashboard** — the pit-wall surface. Replay transport and scrubber,
-synchronised SoC / voltage / current / power channels against the unmanaged
-baseline, a lift-cue timeline, the current decision with the rule that fired,
-track map with braking zones, and a per-lap ledger. Implementation:
+**Engineering dashboard** — the pit-wall surface and the explanation engine.
+Replay transport, stint KPIs, a four-stage decision chain (deviation →
+projection → recovery plan → next lift), an energy ledger with margins, lap
+budget and confidence, SoC / voltage / current / power channels against the
+unmanaged baseline, a lift timeline, an animated track map with completed and
+planned windows, and a per-lap ledger. Implementation:
 `frontend/src/components/dashboard`.
 
-Both views read the same replay frame stream, so they can never disagree.
+Both views read the same replay frame stream and the same display clock, so they
+can never disagree about where the car is or what the strategy is asking for.
 
 ## Quick start
 

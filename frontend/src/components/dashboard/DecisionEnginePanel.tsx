@@ -49,7 +49,7 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
           <div key={stage.key} className="contents">
             <motion.div
               layout
-              className="border border-line bg-surface px-3 py-2.5"
+              className="min-w-0 border border-line bg-surface px-3 py-2.5"
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: index * 0.03 }}
@@ -62,12 +62,12 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.22 }}
-                  className={`mt-1 font-mono text-[15px] leading-tight ${TONE_CLASS[stage.tone]}`}
+                  className={`mt-1 break-words font-mono text-[13px] leading-snug xl:text-[15px] ${TONE_CLASS[stage.tone]}`}
                 >
                   {stage.value}
                 </motion.div>
               </AnimatePresence>
-              <div className="mt-1 text-[10px] leading-snug text-ink-faint">{stage.hint}</div>
+              <div className="mt-1 break-words text-[10px] leading-snug text-ink-faint">{stage.hint}</div>
             </motion.div>
             {index < stages.length - 1 && (
               <div className="hidden items-center justify-center px-0.5 text-ink-faint md:flex" aria-hidden>

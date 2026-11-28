@@ -76,7 +76,17 @@ export function buildDecisionStages(
   const triggerTone: Tone = overspend ? "warn" : underspend ? "good" : "neutral";
   const projectedTone: Tone = projected < target - 0.5 ? "bad" : projected < target ? "warn" : "good";
 
-  const recovery = overspend
+  // Save mode can still be latched after the deviation has been paid back. The
+  // panel must describe what the car is actually doing, not only the trend.
+  const latchedHold = frame.saveRequired && underspend;
+
+  const recovery = latchedHold
+    ? {
+        value: `Hold ${Math.round(frame.liftDistanceM)} m`,
+        hint: "save mode latched — releases at a 6 % surplus",
+        tone: "neutral" as Tone,
+      }
+    : overspend
     ? {
         value: `Increase lift to ${Math.round(frame.liftDistanceM)} m`,
         hint:

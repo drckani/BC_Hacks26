@@ -7,61 +7,79 @@
 A driver at speed has a few hundred milliseconds of spare attention per lap. Any
 interface that asks them to parse text, find a value, or react to motion competes
 with the corner ahead. The cockpit is therefore not a smaller dashboard; it is a
-single instruction with supporting context.
+car, a wheel, a cue and four small facts.
+
+## The cockpit
+
+The driver view is a real-time 3D scene (React Three Fiber), not a video or a
+chart: a spaceframe cockpit, sidepods, nose, outboard front suspension and a
+compact Formula SAE steering wheel, seen from the driver's eye at 0.96 m.
+
+The world moves, the car does not. Each display frame samples the telemetry
+stream at a fractional frame position, resolves the circuit pose at that lap
+distance, and translates the circuit under a car fixed at the origin. This keeps
+motion continuous at the display rate even though the data arrives at 10 Hz, and
+it means the 3D scene never re-renders React to move.
+
+| Cue to the body | Source |
+| --- | --- |
+| Lean into a corner | lateral acceleration, derived from speed² × curvature |
+| Pitch under braking / traction | longitudinal acceleration from the plant step |
+| Steering wheel angle | track curvature × wheelbase × ratio |
+| Wheel rotation | road speed ÷ tyre radius |
+| Vibration | speed-scaled sub-millimetre camera shake |
+
+All of it is damped. Nothing snaps; the driver's head has mass.
 
 ## What the driver gets
 
-| Element | Role |
-| --- | --- |
-| Driver cue | The only changing instruction: push / lift / save |
-| Speed | Context for the current corner |
-| Lap | Where they are in the stint |
-| SoC | How much energy is left |
-| Predicted finish SoC | Whether the plan is holding |
-| Distance to braking | When the cue window is about to open |
-| Strategy mode | Why the cue is what it is |
+| Element | Where | Role |
+| --- | --- | --- |
+| Driver cue | LED bar on the wheel | The only changing instruction |
+| Speed | dash | Corner context |
+| Strategy | dash | Push / lift / critical, as a word |
+| Distance to braking | dash | When the window is about to open |
+| Pack level | dash | A short bar, no engineering detail |
+| Lap | header | Where they are in the stint |
 
-Everything except the cue is deliberately low-contrast and fixed-position.
-Nothing reflows, nothing pops in, nothing demands a tap.
+No projected finish, no budget, no voltage, no margin, no confidence. Those are
+engineering facts and they stay on the engineering side of the split.
 
-## Cue design rules
+## The cue
 
-1. **Fixed position.** The cue panel never moves or resizes. Peripheral
-   recognition depends on spatial memory.
-2. **Never strobe.** Yellow and red breathe at 0.42 Hz and 0.63 Hz respectively.
-   Nothing on screen exceeds 1 Hz. Brightness amplitude carries urgency, not
-   blink rate.
-3. **Solid green.** "Everything is on strategy" is a state, not an event. A
-   solid colour is the calmest possible signal.
-4. **Amber is the primary instruction.** Lift-and-coast is the action the driver
-   has to take, so it gets the most recognisable colour in motorsport.
-5. **Red is stronger, not violent.** Higher amplitude and border contrast, a
-   slightly faster breath, still far below a flash. It must never become a
-   distraction during a safety-critical moment.
-6. **Telemetry never hides.** The whole cockpit stays visible through every
-   state. The cue attracts attention; it does not replace information.
-7. **Reduced motion is respected.** `prefers-reduced-motion` disables the pulse
-   and keeps the colour state, which is the actual signal.
+Seven LEDs at the **top centre of the steering wheel rim**, inside the driver's
+peripheral band but outside the road view.
+
+| State | Behaviour | Period | Why |
+| --- | --- | --- | --- |
+| GREEN | steady glow | — | "On strategy" is a state, not an event |
+| YELLOW | slow breath | 2.4 s | The lift instruction, calm enough to ignore between corners |
+| RED | stronger breath | 1.6 s | Urgent, still below the ~1 Hz band that starts to distract |
+
+Colour and intensity are damped with a 0.4 s time constant, so a state change
+fades rather than flips. Nothing on the screen flashes, strobes, changes colour
+globally or reflows. The LEDs never blink faster than 0.63 Hz.
 
 ## What is deliberately absent
 
-- No countdown, no popups, no toasts.
-- No charts. The driver cannot use a graph in a corner.
-- No numeric target for the lift window; the cue is the target.
+- No full-screen colour wash and no dashboard repaint on a cue.
+- No charts, tables, or engineering metrics in the cockpit.
+- No countdown, popups or toasts.
 - No audio in v1 (the cue layer is designed so a buzzer can mirror it later).
-- No full-screen colour flash, ever.
+- No numeric lift target; the cue is the target.
 
 ## Accessibility
 
-- The cue has `role="status"` and `aria-live="polite"`, with an explicit
-  `aria-label` naming the state, so a screen reader or an assistive overlay can
-  announce it.
-- Colour is backed by text ("PUSH", "LIFT", "SAVE") for colour-vision
-  deficiency; the cue never relies on hue alone.
-- Contrast ratios target WCAG AA against the panel background.
+- The cue state is announced through a polite live region in the cockpit header,
+  so an assistive overlay or screen reader receives "LIFT, lift now" without the
+  driver needing to look at the wheel.
+- Colour is always backed by a word ("PUSH", "LIFT", "ENERGY CRITICAL").
+- `prefers-reduced-motion` disables the breathing animation while keeping the
+  colour state, which is the actual signal.
 
 ## Engineering dashboard is not the HMI
 
-The dashboard is for replay, debugging, judging and explaining the algorithm. It
-is intentionally dense. Keeping the two surfaces separate is what allows each to
-be good at its job: the cockpit stays calm because the analysis lives elsewhere.
+The dashboard is for replay, judging and explaining the algorithm: decision
+engine, energy ledger, channels, lift timeline, track map and lap ledger. Keeping
+the two surfaces separate is what allows each to be good at its job — the cockpit
+stays calm because the analysis lives elsewhere.

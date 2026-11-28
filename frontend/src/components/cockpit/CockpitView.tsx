@@ -45,6 +45,11 @@ export function CockpitView({ bundle, clock, frame }: CockpitViewProps) {
         </div>
       </header>
 
+      {/* The wheel LEDs are visual; this is the same signal for assistive tech. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        Driver cue {frame.driverCue.toLowerCase()}: {frame.cueLabel.toLowerCase()}. {frame.reason}
+      </p>
+
       <div
         className="relative min-h-0 flex-1"
         style={{

@@ -31,6 +31,8 @@ export function DriverCue({ cue, label, instruction, severity, pulsePeriodS }: D
   const breathing = !reduceMotion && cue !== "GREEN";
   const period = pulsePeriodS > 0.4 ? pulsePeriodS : 2.4;
   const peak = 0.55 + severity * 0.4;
+  // Only show the full state when it adds meaning beyond the action word.
+  const showStateLabel = label.trim().toUpperCase() !== palette.headline;
 
   return (
     <div
@@ -66,7 +68,10 @@ export function DriverCue({ cue, label, instruction, severity, pulsePeriodS }: D
           animate={breathing ? { opacity: [0.5, 1, 0.5], scale: [1, 1.18, 1] } : { opacity: 1 }}
           transition={{ duration: period, repeat: Infinity, ease: "easeInOut" }}
         />
-        <span className="text-[11px] font-medium uppercase tracking-[0.32em] text-ink-muted">{label}</span>
+        <span className="text-[11px] font-medium uppercase tracking-[0.32em] text-ink-muted">Driver cue</span>
+        {showStateLabel && (
+          <span className="ml-auto text-[10px] uppercase tracking-[0.18em] text-ink-faint">{label}</span>
+        )}
       </div>
 
       <div

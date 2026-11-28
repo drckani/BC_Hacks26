@@ -21,7 +21,10 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
   const chartData = useMemo(() => downsample(bundle.frames, 900), [bundle.frames]);
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pb-1 pr-1">
+    // Each section is a fixed-height block inside a scrolling column. Without
+    // shrink-0 the flex algorithm crushes the transport bar to a sliver as soon
+    // as the charts overflow the viewport.
+    <div className="flex min-h-0 flex-col gap-3 [&>*]:shrink-0 lg:overflow-y-auto lg:pb-1 lg:pr-1">
       <div className="flex items-baseline gap-3">
         <span className="eyebrow">Engineering dashboard</span>
         <span className="truncate text-[11px] text-ink-faint" title={bundle.session.description}>

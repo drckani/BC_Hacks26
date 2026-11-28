@@ -145,8 +145,10 @@ export interface ReplaySession {
   id: string;
   label: string;
   description: string;
+  kind: string;
   datasetFile: string;
   lapCount: number;
+  startLap: number;
   sampleCount: number;
   sampleRateHz: number;
   durationS: number;

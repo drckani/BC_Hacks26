@@ -55,16 +55,22 @@ export default function App() {
               frame={frame}
               strategy={workspace.bundle.strategy}
               totalLaps={workspace.bundle.session.lapCount}
+              startLap={workspace.bundle.session.startLap}
+              kind={workspace.bundle.session.kind}
             />
           </div>
         </main>
       ) : (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[minmax(340px,0.42fr)_1fr]">
-          <CockpitView
-            frame={frame}
-            strategy={workspace.bundle.strategy}
-            totalLaps={workspace.bundle.session.lapCount}
-          />
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:grid lg:grid-cols-[minmax(340px,0.42fr)_1fr] lg:gap-3 lg:overflow-hidden">
+          <div className="min-h-[600px] lg:min-h-0 lg:h-full">
+            <CockpitView
+              frame={frame}
+              strategy={workspace.bundle.strategy}
+              totalLaps={workspace.bundle.session.lapCount}
+              startLap={workspace.bundle.session.startLap}
+              kind={workspace.bundle.session.kind}
+            />
+          </div>
           <EngineeringDashboard bundle={workspace.bundle} clock={clock} frame={frame} />
         </main>
       )}

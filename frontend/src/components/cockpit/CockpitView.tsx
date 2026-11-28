@@ -6,6 +6,8 @@ interface CockpitViewProps {
   frame: ReplayFrame;
   strategy: StrategyDescriptor;
   totalLaps: number;
+  startLap: number;
+  kind: string;
 }
 
 const MODE_LABEL: Record<ReplayFrame["mode"], string> = {
@@ -24,7 +26,14 @@ const MODE_COLOR: Record<ReplayFrame["mode"], string> = {
  * Driver HMI. Values are secondary and permanently visible; the cue is the only
  * element that changes state. No flashing, no relayout, no hidden telemetry.
  */
-export function CockpitView({ frame, strategy, totalLaps }: CockpitViewProps) {
+export function CockpitView({ frame, strategy, totalLaps, startLap, kind }: CockpitViewProps) {
+  const lastLap = startLap + totalLaps - 1;
+  // A single-lap HID excerpt is still "lap 21" to the driver, but it is not
+  // the 21st of 21; label it as an excerpt instead of inventing a stint length.
+  const lapLabel =
+    kind === "single-lap"
+      ? `LAP ${String(frame.lap).padStart(2, "0")} · EXCERPT`
+      : `LAP ${String(frame.lap).padStart(2, "0")} / ${String(lastLap).padStart(2, "0")}`;
   const socTone =
     frame.socPct <= strategy.criticalSocPct
       ? "text-critical"
@@ -54,10 +63,7 @@ export function CockpitView({ frame, strategy, totalLaps }: CockpitViewProps) {
               {MODE_LABEL[frame.mode]}
             </span>
           </div>
-          <span className="tabular text-xs text-ink">
-            LAP {String(frame.lap).padStart(2, "0")}
-            <span className="text-ink-faint"> / {String(totalLaps).padStart(2, "0")}</span>
-          </span>
+          <span className="tabular text-xs text-ink">{lapLabel}</span>
         </div>
       </div>
 
@@ -109,7 +115,7 @@ export function CockpitView({ frame, strategy, totalLaps }: CockpitViewProps) {
           label="Strategy"
           value={MODE_LABEL[frame.mode]}
           tone="text-ink"
-          note={frame.saveRequired ? "saving armed" : "on reference pace"}
+          note={frame.saveRequired ? "saving armed" : "reference pace"}
         >
           <div className="flex gap-1">
             {(["GREEN", "YELLOW", "RED"] as const).map((cue) => (

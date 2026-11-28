@@ -7,7 +7,16 @@ import tailwindcss from "@tailwindcss/vite";
  * The API is proxied so the browser only ever talks to one origin. That keeps
  * the cockpit deployable behind any reverse proxy and lets the VM preview
  * hostname work without CORS games.
+ *
+ * Hosts are allow-listed explicitly from the environment (comma separated), so
+ * a cloud preview origin can reach the dev server without disabling Vite's
+ * host protection or hard-coding a machine-specific name in the repository.
  */
+const allowedHosts = (process.env.VITE_ALLOWED_HOSTS ?? "")
+  .split(",")
+  .map((host) => host.trim())
+  .filter(Boolean);
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -20,6 +29,7 @@ export default defineConfig({
     host: "0.0.0.0",
     port: 3000,
     strictPort: true,
+    ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
     fs: { allow: [path.resolve(__dirname, "..")] },
     proxy: {
       "/api": {

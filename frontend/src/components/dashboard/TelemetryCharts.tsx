@@ -10,7 +10,7 @@ import {
 } from "recharts";
 import type { ReplayFrame } from "@shared/contracts";
 import { Panel } from "@/components/primitives/Panel";
-import { formatNumber } from "@/lib/format";
+import { formatClock, formatNumber } from "@/lib/format";
 
 interface TelemetryChartsProps {
   data: ReplayFrame[];
@@ -96,7 +96,7 @@ export function TelemetryCharts({ data, cursorS, cutoffVoltageV, reserveSocPct }
                   tickLine={false}
                   axisLine={false}
                   minTickGap={48}
-                  tickFormatter={(value: number) => `${Math.round(value / 60)}m`}
+                  tickFormatter={(value: number) => formatClock(value).slice(0, 5)}
                 />
                 <YAxis
                   domain={channel.domain}

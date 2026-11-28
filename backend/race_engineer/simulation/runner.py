@@ -1,0 +1,298 @@
+"""Replay assembly.
+
+Runs the strategy engine as a closed loop over a dataset and produces a single
+frame stream that both interfaces consume. Also runs the unmanaged baseline so
+the dashboard can show "what would have happened", which is the fastest way to
+explain a strategy decision to a judge.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fsae_strategy import (
+    CONTROL_RATE_HZ,
+    STRATEGY_VERSION,
+    LapAnalyzer,
+    LapSample,
+    StrategyDecision,
+    StrategyEngine,
+    TrackModel,
+)
+
+from ..datasets import SESSION_DEFINITIONS, TelemetryDataset
+from .plant import CircuitPlant
+
+EngineFactory = Callable[[], StrategyEngine]
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayBundle:
+    session: dict[str, Any]
+    frames: list[dict[str, Any]]
+    laps: list[dict[str, Any]]
+    summary: dict[str, Any]
+    track: dict[str, Any]
+    strategy: dict[str, Any]
+
+
+def _round(value: float, digits: int = 3) -> float:
+    return round(float(value), digits)
+
+
+class ReplayRunner:
+    """Closed-loop replay builder."""
+
+    def __init__(self, engine_factory: EngineFactory = StrategyEngine) -> None:
+        self._engine_factory = engine_factory
+        self._analyzer = LapAnalyzer()
+
+    def run(self, dataset: TelemetryDataset, track: TrackModel) -> ReplayBundle:
+        engine = self._engine_factory()
+        frames = self._simulate(dataset, track, engine=engine)
+        baseline = self._simulate(dataset, track, engine=None)
+        self._attach_baseline(frames, baseline)
+
+        lap_samples = [
+            LapSample(
+                lap=frame["lap"],
+                time_s=frame["timeS"],
+                lap_distance_m=frame["lapDistanceM"],
+                cum_energy_kwh=frame["cumEnergyKwh"],
+                soc_pct=frame["socPct"],
+                voltage_v=frame["voltageV"],
+                speed_kmh=frame["speedKmh"],
+                lift_cue=frame["liftCue"] == 1,
+            )
+            for frame in frames
+        ]
+        laps = [summary.to_dict() for summary in self._analyzer.analyse(lap_samples)]
+
+        final = frames[-1]
+        baseline_final = baseline[-1]
+        lift_frames = sum(1 for frame in frames if frame["liftCue"] == 1)
+        summary = {
+            "lapCount": dataset.lap_count,
+            "durationS": _round(final["timeS"], 2),
+            "baselineDurationS": _round(baseline_final["timeS"], 2),
+            "energyKwh": _round(final["cumEnergyKwh"], 3),
+            "baselineEnergyKwh": _round(baseline_final["cumEnergyKwh"], 3),
+            "finishSocPct": _round(final["socPct"], 2),
+            "baselineFinishSocPct": _round(baseline_final["socPct"], 2),
+            "minVoltageV": _round(min(frame["voltageV"] for frame in frames), 2),
+            "maxPowerKw": _round(max(frame["powerKw"] for frame in frames), 2),
+            "liftDutyPct": _round(100.0 * lift_frames / max(1, len(frames)), 2),
+            "cueCount": sum(
+                1
+                for previous, current in zip(frames, frames[1:], strict=False)
+                if previous["liftCue"] != current["liftCue"] and current["liftCue"] == 1
+            ),
+            "predictedFinishSocPct": _round(final["predictedFinishSocPct"], 2),
+            "startSocPct": _round(frames[0]["socPct"], 2),
+            "sampleRateHz": CONTROL_RATE_HZ,
+        }
+
+        return ReplayBundle(
+            session=self._session_payload(dataset, frames, baseline_final),
+            frames=frames,
+            laps=laps,
+            summary=summary,
+            track=track.snapshot.to_payload(),
+            strategy=engine.describe_config(),
+        )
+
+    # ------------------------------------------------------------------ simulation
+    def _simulate(
+        self,
+        dataset: TelemetryDataset,
+        track: TrackModel,
+        *,
+        engine: StrategyEngine | None,
+    ) -> list[dict[str, Any]]:
+        frame = dataset.frame
+        plant = CircuitPlant(ir_scale=dataset.definition.ir_scale)
+        first = frame.iloc[0]
+        plant.reset(soc_pct=float(first["soc_pct"]), speed_kmh=float(first["speed_kmh"]))
+
+        frames: list[dict[str, Any]] = []
+        elapsed_s = 0.0
+        state = plant.update(
+            ref_speed_kmh=float(first["speed_kmh"]),
+            ref_power_kw=0.0,
+            throttle_pct=0.0,
+            brake_pct=0.0,
+            grade_pct=0.0,
+            lift_cue=False,
+            dt_s=0.0,
+        )
+
+        for index, row in enumerate(frame.itertuples(index=False)):
+            lap_distance_m = float(row.lap_distance_m)
+            track_sample = track.sample_at(lap_distance_m)
+            speed_kmh = float(row.speed_kmh)
+            throttle_pct = float(row.throttle_pct)
+            brake_pct = float(row.brake_pct)
+            total_distance_m = float(row.total_distance_m)
+            lap = int(row.lap)
+
+            decision: StrategyDecision | None = None
+            if engine is not None:
+                telemetry = {
+                    "time_s": round(elapsed_s, 2),
+                    "lap": lap,
+                    "lap_distance_m": lap_distance_m,
+                    "total_distance_m": total_distance_m,
+                    "speed_kmh": round(state.speed_kmh, 2),
+                    "throttle_pct": throttle_pct,
+                    "brake_pct": brake_pct,
+                    "bus_voltage_v": round(state.bus_voltage_v, 2),
+                    "bus_current_a": round(state.bus_current_a, 2),
+                    "soc_pct": round(state.soc_pct, 3),
+                    "cum_energy_kwh": round(state.cum_energy_kwh, 4),
+                    "g_lat": float(row.g_lat),
+                    "g_long": float(row.g_long),
+                    "total_laps": dataset.lap_count,
+                }
+                decision = engine.step(telemetry, track_sample.to_payload())
+
+            cue = bool(decision.lift_cue) if decision is not None else False
+            state = plant.update(
+                ref_speed_kmh=speed_kmh,
+                ref_power_kw=float(row.dc_power_kw),
+                throttle_pct=throttle_pct,
+                brake_pct=brake_pct,
+                grade_pct=track_sample.grade_pct,
+                lift_cue=cue,
+                dt_s=0.1,
+            )
+            elapsed_s += state.elapsed_s
+            frames.append(
+                self._frame(
+                    index=index,
+                    elapsed_s=elapsed_s,
+                    lap=lap,
+                    lap_distance_m=lap_distance_m,
+                    total_distance_m=total_distance_m,
+                    throttle_pct=throttle_pct,
+                    brake_pct=brake_pct,
+                    state=state,
+                    track_sample=track_sample,
+                    decision=decision,
+                )
+            )
+        return frames
+
+    @staticmethod
+    def _frame(
+        *,
+        index: int,
+        elapsed_s: float,
+        lap: int,
+        lap_distance_m: float,
+        total_distance_m: float,
+        throttle_pct: float,
+        brake_pct: float,
+        state: Any,
+        track_sample: Any,
+        decision: StrategyDecision | None,
+    ) -> dict[str, Any]:
+        if decision is not None:
+            mode = decision.mode.value
+            cue = decision.driver_state.cue.value
+            cue_label = decision.driver_state.label
+            severity = decision.driver_state.severity
+            pulse = decision.driver_state.pulse_period_s
+            lift_cue = 1 if decision.lift_cue else 0
+            reason = decision.reason
+            projected = decision.projected_finish_soc_pct
+            deviation = decision.budget_deviation_kwh
+            budget_status = decision.budget_status.value
+            save_required = decision.save_required
+            in_window = decision.in_lift_window
+        else:
+            mode, cue, cue_label, severity, pulse = "PUSH", "GREEN", "PUSH", 0.0, 0.0
+            lift_cue, reason = 0, "baseline - unmanaged"
+            projected, deviation = 0.0, 0.0
+            budget_status, save_required, in_window = "ON_TARGET", False, False
+
+        return {
+            "index": index,
+            "timeS": _round(elapsed_s, 2),
+            "lap": lap,
+            "lapDistanceM": _round(lap_distance_m, 1),
+            "totalDistanceM": _round(total_distance_m, 1),
+            "speedKmh": _round(state.speed_kmh, 2),
+            "throttlePct": _round(throttle_pct, 1),
+            "brakePct": _round(brake_pct, 1),
+            "socPct": _round(state.soc_pct, 2),
+            "voltageV": _round(state.bus_voltage_v, 2),
+            "currentA": _round(state.bus_current_a, 1),
+            "powerKw": _round(state.dc_power_kw, 2),
+            "cumEnergyKwh": _round(state.cum_energy_kwh, 4),
+            "predictedFinishSocPct": _round(projected, 2),
+            "mode": mode,
+            "driverCue": cue,
+            "cueLabel": cue_label,
+            "cueSeverity": _round(severity, 2),
+            "pulsePeriodS": _round(pulse, 2),
+            "liftCue": lift_cue,
+            "reason": reason,
+            "budgetDeviationKwh": _round(deviation, 4),
+            "budgetStatus": budget_status,
+            "saveRequired": save_required,
+            "inLiftWindow": in_window,
+            "distToNextBrakeM": _round(track_sample.dist_to_next_brake_m, 1),
+            "cornerRadiusM": _round(track_sample.corner_radius_m, 1),
+            "brakingZone": int(track_sample.braking_zone),
+            "sector": int(track_sample.sector),
+            "baselineSocPct": 0.0,
+            "baselineEnergyKwh": 0.0,
+            "baselineSpeedKmh": 0.0,
+            "baselineVoltageV": 0.0,
+        }
+
+    @staticmethod
+    def _attach_baseline(
+        frames: list[dict[str, Any]], baseline: list[dict[str, Any]]
+    ) -> None:
+        for frame, base in zip(frames, baseline, strict=True):
+            frame["baselineSocPct"] = base["socPct"]
+            frame["baselineEnergyKwh"] = base["cumEnergyKwh"]
+            frame["baselineSpeedKmh"] = base["speedKmh"]
+            frame["baselineVoltageV"] = base["voltageV"]
+
+    @staticmethod
+    def _session_payload(
+        dataset: TelemetryDataset, frames: list[dict[str, Any]], baseline_final: dict[str, Any]
+    ) -> dict[str, Any]:
+        definition = dataset.definition
+        return {
+            "id": definition.id,
+            "label": definition.label,
+            "description": definition.description,
+            "datasetFile": definition.filename,
+            "lapCount": dataset.lap_count,
+            "sampleCount": dataset.sample_count,
+            "sampleRateHz": CONTROL_RATE_HZ,
+            "durationS": _round(frames[-1]["timeS"], 2),
+            "baselineDurationS": _round(baseline_final["timeS"], 2),
+        }
+
+
+def strategy_descriptor() -> dict[str, Any]:
+    """Static description of the strategy module for the UI's "why" panel."""
+    engine = StrategyEngine()
+    descriptor = engine.describe_config()
+    descriptor["version"] = STRATEGY_VERSION
+    descriptor["availableSessions"] = [
+        {"id": definition.id, "label": definition.label}
+        for definition in SESSION_DEFINITIONS
+    ]
+    descriptor["limits"] = {
+        "minFinishSocPct": 2.0,
+        "cutoffVoltageV": 392.0,
+        "maxDcPowerKw": 75.0,
+    }
+    return descriptor

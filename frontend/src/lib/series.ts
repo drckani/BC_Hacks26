@@ -39,6 +39,41 @@ export function buildLiftSegments(frames: ReplayFrame[]): LiftSegment[] {
   return segments;
 }
 
+export interface LiftWindow {
+  startM: number;
+  endM: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+/** Contiguous lift-cue runs expressed in lap distance, for the track map. */
+export function buildLiftWindows(frames: ReplayFrame[]): LiftWindow[] {
+  const windows: LiftWindow[] = [];
+  let startIndex: number | null = null;
+  for (let index = 0; index < frames.length; index += 1) {
+    const active = frames[index].liftCue === 1;
+    if (active && startIndex === null) startIndex = index;
+    if (!active && startIndex !== null) {
+      windows.push(makeWindow(frames, startIndex, index - 1));
+      startIndex = null;
+    }
+  }
+  if (startIndex !== null) windows.push(makeWindow(frames, startIndex, frames.length - 1));
+  return windows;
+}
+
+function makeWindow(frames: ReplayFrame[], startIndex: number, endIndex: number): LiftWindow {
+  const startM = frames[startIndex].lapDistanceM;
+  const endM = frames[endIndex].lapDistanceM;
+  return {
+    startM,
+    // A window that crosses the start line is clamped rather than drawn backwards.
+    endM: endM >= startM ? endM : startM + 1,
+    startIndex,
+    endIndex,
+  };
+}
+
 /** Time spent in each strategy mode, for the mode distribution bar. */
 export function modeDurations(frames: ReplayFrame[]): Record<string, number> {
   const totals: Record<string, number> = { PUSH: 0, LIFT_COAST: 0, ENERGY_CRITICAL: 0 };

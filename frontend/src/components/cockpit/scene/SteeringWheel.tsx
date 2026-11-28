@@ -25,7 +25,7 @@ const STEER_RATIO = 3.8;
 export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabel: string }) {
   const wheel = useRef<THREE.Group>(null);
   const segments = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
-  const light = useRef<THREE.PointLight>(null);
+
   const cueColor = useRef(new THREE.Color(CUE_COLORS[frame.driverCue]));
 
   const dash = useMemo(() => createDash(), []);
@@ -69,10 +69,7 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
       material.emissive.copy(cueColor.current);
       material.emissiveIntensity = intensity;
     }
-    if (light.current) {
-      light.current.color.copy(cueColor.current);
-      light.current.intensity = 0.1 + 0.28 * (intensity / 2.4);
-    }
+
 
     if (wheel.current) {
       // Steering angle from the same curvature the strategy sees: lateral
@@ -103,10 +100,22 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
           </mesh>
         ))}
 
-        {/* Mounted dash. */}
-        <mesh position={[0, -0.004, 0.021]}>
-          <planeGeometry args={[0.216, 0.126]} />
+        {/* Mounted dash. The bezel is opaque and one millimetre proud of the
+            screen so nothing behind the wheel can bleed into the display. */}
+        <mesh position={[0, -0.004, 0.017]}>
+          <boxGeometry args={[0.208, 0.126, 0.008]} />
+          <meshStandardMaterial color="#05080a" roughness={0.75} metalness={0.2} />
+        </mesh>
+        <mesh position={[0, -0.004, 0.0225]}>
+          <planeGeometry args={[0.196, 0.114]} />
           <meshBasicMaterial map={dash.texture} toneMapped={false} />
+        </mesh>
+
+        {/* Binnacle: closes the gap between dash and rim so nothing behind the
+            wheel reads as a display element. */}
+        <mesh position={[0, 0.092, 0.016]}>
+          <boxGeometry args={[0.185, 0.076, 0.01]} />
+          <meshStandardMaterial color="#090d10" roughness={0.9} metalness={0.1} />
         </mesh>
 
         {/* Cue bar: seven segments across the top of the rim. */}
@@ -126,7 +135,7 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
               />
             </mesh>
           ))}
-          <pointLight ref={light} position={[0, 0.005, 0.06]} distance={0.45} decay={2} />
+
         </group>
 
         {/* Buttons: torque map, regen, radio, dash page. */}

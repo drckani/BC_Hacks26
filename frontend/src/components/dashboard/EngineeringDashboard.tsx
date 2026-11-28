@@ -6,7 +6,8 @@ import { ReplayControls } from "@/components/dashboard/ReplayControls";
 import { SessionStrip } from "@/components/dashboard/SessionStrip";
 import { TelemetryCharts } from "@/components/dashboard/TelemetryCharts";
 import { StrategyTrace } from "@/components/dashboard/StrategyTrace";
-import { DecisionPanel } from "@/components/dashboard/DecisionPanel";
+import { DecisionEnginePanel } from "@/components/dashboard/DecisionEnginePanel";
+import { EnergyLedger } from "@/components/dashboard/EnergyLedger";
 import { TrackMapPanel } from "@/components/dashboard/TrackMapPanel";
 import { LapTable } from "@/components/dashboard/LapTable";
 
@@ -16,7 +17,11 @@ interface EngineeringDashboardProps {
   frame: ReplayFrame;
 }
 
-/** Pit-wall analysis surface: replay, channels, strategy rationale, lap ledger. */
+/**
+ * Pit-wall surface. Reading order mirrors the story: what happened at stint
+ * level, why the last cue fired, what the energy books look like, then the
+ * channels and the lap ledger.
+ */
 export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashboardProps) {
   const chartData = useMemo(() => downsample(bundle.frames, 900), [bundle.frames]);
 
@@ -41,6 +46,10 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
 
       <SessionStrip summary={bundle.summary} strategy={bundle.strategy} />
 
+      <DecisionEnginePanel frame={frame} strategy={bundle.strategy} budget={bundle.session.budget} />
+
+      <EnergyLedger frame={frame} budget={bundle.session.budget} strategy={bundle.strategy} />
+
       <TelemetryCharts
         data={chartData}
         cursorS={frame.timeS}
@@ -48,15 +57,12 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
         reserveSocPct={bundle.strategy.reserveFloorPct}
       />
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.15fr_1fr]">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.05fr_1fr]">
         <StrategyTrace frames={bundle.frames} cursorS={frame.timeS} totalDurationS={bundle.summary.durationS} />
-        <DecisionPanel frame={frame} strategy={bundle.strategy} />
+        <TrackMapPanel track={bundle.track} frame={frame} frames={bundle.frames} />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.05fr_1fr]">
-        <TrackMapPanel track={bundle.track} frame={frame} />
-        <LapTable laps={bundle.laps} activeLap={frame.lap} />
-      </div>
+      <LapTable laps={bundle.laps} activeLap={frame.lap} />
     </div>
   );
 }

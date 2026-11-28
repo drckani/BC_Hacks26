@@ -186,10 +186,17 @@ class LiftPlanner:
         if lift_active:
             if critical:
                 return "critical reserve - lift and coast now"
+            if prediction.projected_finish_soc_pct < budget.target_finish_soc_pct:
+                return (
+                    f"budget above allowance - projected finish "
+                    f"{prediction.projected_finish_soc_pct:.1f}% < target "
+                    f"{budget.target_finish_soc_pct:.1f}%"
+                )
+            # Save mode is latched and the projection has already recovered;
+            # the cue must not claim a comparison that is no longer true.
             return (
-                f"budget above allowance - projected finish "
-                f"{prediction.projected_finish_soc_pct:.1f}% < target "
-                f"{budget.target_finish_soc_pct:.1f}%"
+                f"save mode latched - finishing the lift, projection recovered "
+                f"to {prediction.projected_finish_soc_pct:.1f}%"
             )
         if save_required and in_window:
             return "saving - holding lift for this approach"

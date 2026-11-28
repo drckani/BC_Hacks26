@@ -105,9 +105,8 @@ function buildRibbon(
       indices.push(a, c, b, b, c, d);
     }
   }
-  // Close the loop.
-  const last = (count - 1) * 2;
-  indices.push(last, 0, last + 1, last + 1, 0, 1);
+  // The loop is left open by one quad: closing it across the seam folds the
+  // strip and renders as a black wedge on the start line.
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

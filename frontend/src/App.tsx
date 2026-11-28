@@ -51,25 +51,13 @@ export default function App() {
       ) : view === "cockpit" ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-3">
           <div className="mx-auto h-full max-w-[880px]">
-            <CockpitView
-              frame={frame}
-              strategy={workspace.bundle.strategy}
-              totalLaps={workspace.bundle.session.lapCount}
-              startLap={workspace.bundle.session.startLap}
-              kind={workspace.bundle.session.kind}
-            />
+            <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
           </div>
         </main>
       ) : (
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:grid lg:grid-cols-[minmax(340px,0.42fr)_1fr] lg:gap-3 lg:overflow-hidden">
           <div className="min-h-[600px] lg:min-h-0 lg:h-full">
-            <CockpitView
-              frame={frame}
-              strategy={workspace.bundle.strategy}
-              totalLaps={workspace.bundle.session.lapCount}
-              startLap={workspace.bundle.session.startLap}
-              kind={workspace.bundle.session.kind}
-            />
+            <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
           </div>
           <EngineeringDashboard bundle={workspace.bundle} clock={clock} frame={frame} />
         </main>

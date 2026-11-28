@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "@/lib/format";
 
 const SAMPLE_RATE_HZ = 10;
@@ -8,6 +8,8 @@ export interface ReplayClock {
   playing: boolean;
   speed: number;
   progress: number;
+  /** Fractional frame position, updated every animation frame (no re-render). */
+  positionRef: React.MutableRefObject<number>;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -20,20 +22,29 @@ export interface ReplayClock {
 /**
  * Wall-clock driven playback over a fixed-rate telemetry trace.
  *
- * Mirrors the canonical semantics of `fsae_strategy.replay.ReplayController`:
- * speed is clamped, stepping pauses, and reaching the end stops playback. The
- * browser implementation exists so scrubbing is instant and offline.
+ * The React state (`index`) updates at the telemetry rate; the continuous
+ * `positionRef` updates on every animation frame. The 3D cockpit reads the ref,
+ * which is what lets a 10 Hz dataset drive 60 FPS motion without re-rendering
+ * React sixty times a second.
  */
 export function useReplayClock(frameCount: number, options?: { autoplay?: boolean }): ReplayClock {
   const autoplay = options?.autoplay ?? true;
-  const [index, setIndex] = useState(0);
+  const [index, setIndexState] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeedState] = useState(1);
+  const positionRef = useRef(0);
+  const indexRef = useRef(0);
+
+  const setIndex = useCallback((next: number) => {
+    indexRef.current = next;
+    positionRef.current = next;
+    setIndexState(next);
+  }, []);
 
   useEffect(() => {
     setIndex(0);
     setPlaying(frameCount > 0 && autoplay);
-  }, [frameCount, autoplay]);
+  }, [frameCount, autoplay, setIndex]);
 
   useEffect(() => {
     if (!playing || frameCount === 0) return;
@@ -46,10 +57,13 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
       last = now;
       carry += deltaSeconds * SAMPLE_RATE_HZ * speed;
       const wholeFrames = Math.floor(carry);
+      const base = indexRef.current;
       if (wholeFrames > 0) {
         carry -= wholeFrames;
-        setIndex((previous) => Math.min(frameCount - 1, previous + wholeFrames));
+        indexRef.current = Math.min(frameCount - 1, base + wholeFrames);
+        setIndexState(indexRef.current);
       }
+      positionRef.current = Math.min(frameCount - 1, indexRef.current + carry);
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
@@ -61,38 +75,36 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
   }, [playing, index, frameCount]);
 
   const play = useCallback(() => {
-    setIndex((previous) => (frameCount > 0 && previous >= frameCount - 1 ? 0 : previous));
+    if (frameCount > 0 && indexRef.current >= frameCount - 1) setIndex(0);
     setPlaying(true);
-  }, [frameCount]);
+  }, [frameCount, setIndex]);
 
   const pause = useCallback(() => setPlaying(false), []);
 
   const toggle = useCallback(() => {
     setPlaying((previous) => {
-      if (!previous) {
-        setIndex((current) => (frameCount > 0 && current >= frameCount - 1 ? 0 : current));
-      }
+      if (!previous && frameCount > 0 && indexRef.current >= frameCount - 1) setIndex(0);
       return !previous;
     });
-  }, [frameCount]);
+  }, [frameCount, setIndex]);
 
   const seek = useCallback(
     (next: number) => setIndex(clamp(Math.round(next), 0, Math.max(0, frameCount - 1))),
-    [frameCount],
+    [frameCount, setIndex],
   );
 
   const step = useCallback(
     (frames: number) => {
       setPlaying(false);
-      setIndex((previous) => clamp(previous + frames, 0, Math.max(0, frameCount - 1)));
+      setIndex(clamp(indexRef.current + frames, 0, Math.max(0, frameCount - 1)));
     },
-    [frameCount],
+    [frameCount, setIndex],
   );
 
   const reset = useCallback(() => {
     setPlaying(false);
     setIndex(0);
-  }, []);
+  }, [setIndex]);
 
   const setSpeed = useCallback((next: number) => setSpeedState(clamp(next, 0.25, 8)), []);
 
@@ -101,6 +113,7 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
     playing,
     speed,
     progress: frameCount > 1 ? index / (frameCount - 1) : 0,
+    positionRef,
     play,
     pause,
     toggle,

@@ -27,9 +27,20 @@ def test_projection_holds_soc_until_the_window_is_meaningful() -> None:
 
 
 def test_projection_extrapolates_once_enough_history_exists() -> None:
-    predictor = LinearEnergyPredictor(PredictorConfig(min_window_s=2.0, min_samples=5))
-    for index in range(40):
-        # 0.05 kWh per 10 s => a clearly unsustainable rate.
-        prediction = predictor.predict(_sample(index * 0.1, index * 0.0005, 90.0 - index * 0.005))
+    predictor = LinearEnergyPredictor(
+        PredictorConfig(min_window_s=2.0, min_samples=5, min_distance_m=100.0)
+    )
+    for index in range(800):
+        # ~0.2 kWh/km: a clearly unsustainable rate over the stint.
+        prediction = predictor.predict(
+            _sample(index * 0.1, index * 0.0005, 90.0 - index * 0.0005)
+        )
     assert prediction.projected_finish_soc_pct < 80.0
     assert prediction.energy_rate_kwh_per_s > 0.0
+
+
+def test_launch_energy_does_not_trigger_a_fake_deficit() -> None:
+    """The first 400 m must not be extrapolated into a 20-minute projection."""
+    predictor = LinearEnergyPredictor()
+    prediction = predictor.predict(_sample(30.0, 0.12, 90.0))
+    assert prediction.projected_finish_soc_pct == 90.0

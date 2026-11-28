@@ -272,8 +272,10 @@ class ReplayRunner:
             "id": definition.id,
             "label": definition.label,
             "description": definition.description,
+            "kind": definition.kind,
             "datasetFile": definition.filename,
             "lapCount": dataset.lap_count,
+            "startLap": dataset.start_lap,
             "sampleCount": dataset.sample_count,
             "sampleRateHz": CONTROL_RATE_HZ,
             "durationS": _round(frames[-1]["timeS"], 2),
@@ -290,9 +292,4 @@ def strategy_descriptor() -> dict[str, Any]:
         {"id": definition.id, "label": definition.label}
         for definition in SESSION_DEFINITIONS
     ]
-    descriptor["limits"] = {
-        "minFinishSocPct": 2.0,
-        "cutoffVoltageV": 392.0,
-        "maxDcPowerKw": 75.0,
-    }
     return descriptor

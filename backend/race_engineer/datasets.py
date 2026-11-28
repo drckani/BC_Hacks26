@@ -108,7 +108,17 @@ class TelemetryDataset:
 
     @property
     def lap_count(self) -> int:
-        return int(self.frame["lap"].max()) if "lap" in self.frame else 0
+        """Number of laps in this trace, not the highest lap number.
+
+        HID excerpts are single laps numbered e.g. 21, so using ``max(lap)``
+        would claim a 21-lap stint and wreck both the prediction horizon and
+        the budget normalisation.
+        """
+        return int(self.frame["lap"].nunique()) if "lap" in self.frame else 0
+
+    @property
+    def start_lap(self) -> int:
+        return int(self.frame["lap"].min()) if "lap" in self.frame else 1
 
     @property
     def sample_count(self) -> int:

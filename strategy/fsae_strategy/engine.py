@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from .control.driver_state import DriverStatePolicy, DriverStateResolver
-from .core.constants import CONTROL_PERIOD_S
+from .core.constants import (
+    CONTROL_PERIOD_S,
+    DC_POWER_LIMIT_KW,
+    MIN_FINISH_SOC_PCT,
+    PACK_CUTOFF_VOLTAGE_V,
+)
 from .core.types import (
     BudgetStatus,
     StrategyDecision,
@@ -156,6 +161,11 @@ class StrategyEngine:
             "criticalSocPct": self._config.driver.critical_soc_pct,
             "criticalVoltageV": self._config.driver.critical_voltage_v,
             "filterAlpha": self._config.filter.alpha,
+            "limits": {
+                "minFinishSocPct": MIN_FINISH_SOC_PCT,
+                "cutoffVoltageV": PACK_CUTOFF_VOLTAGE_V,
+                "maxDcPowerKw": DC_POWER_LIMIT_KW,
+            },
         }
 
     # ------------------------------------------------------------------ internals

@@ -27,6 +27,10 @@ class PredictorConfig:
     #: to smooth traffic/noise but short enough to see a driver change style.
     window_s: float = 45.0
     min_samples: int = 12
+    #: Minimum observed span before extrapolating. A 2-second slope multiplied
+    #: across a 20-minute stint turns quantisation noise into a fake emergency,
+    #: so early in the stint the projection simply holds the current SoC.
+    min_window_s: float = 8.0
     #: Guard against extortionate extrapolation on the first few seconds.
     max_rate_kwh_per_s: float = 0.01
 
@@ -78,7 +82,8 @@ class LinearEnergyPredictor:
 
     def _energy_rate(self) -> float:
         cfg = self._config
-        if len(self._history) < max(2, cfg.min_samples):
+        observed_span_s = self._history[-1][0] - self._history[0][0] if self._history else 0.0
+        if len(self._history) < max(2, cfg.min_samples) or observed_span_s < cfg.min_window_s:
             return 0.0
 
         # Least-squares slope of energy against time; plain endpoint differencing

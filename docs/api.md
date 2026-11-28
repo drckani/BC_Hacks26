@@ -42,7 +42,8 @@ payload, so they are always synchronised.
 
 ```jsonc
 {
-  "session":   { "id": "...", "lapCount": 22, "sampleRateHz": 10, "durationS": 1141.8, ... },
+  "session":   { "id": "...", "kind": "stint", "lapCount": 22, "startLap": 1,
+                 "sampleRateHz": 10, "durationS": 1141.8, ... },
   "frames":    [ /* one object per 100 ms sample, see below */ ],
   "laps":      [ { "lap": 1, "durationS": 51.2, "energyKwh": 0.19, "liftDutyPct": 6.4,
                    "minVoltageV": 448.1, "minSocPct": 89.4, "averageSpeedKmh": 70.2,

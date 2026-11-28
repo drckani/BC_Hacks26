@@ -20,5 +20,6 @@ eval_plots/
 results.json
 .dev-*.pid
 .dev-*.log
+artifacts/
 .DS_Store
 *.log

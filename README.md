@@ -138,10 +138,13 @@ same names to replace them. Details and caveats: [datasets/README.md](datasets/R
 ## Quality gates
 
 ```bash
-PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 28 tests
+PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 25 tests
 .venv/bin/python -m ruff check strategy backend scripts   # lint
 cd frontend && npm run build                              # typecheck + bundle
 ```
+
+GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`),
+including a check that regenerating the reference datasets produces no diff.
 
 ## Documentation
 

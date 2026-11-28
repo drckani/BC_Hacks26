@@ -69,8 +69,12 @@ class EnergyBudgetManager:
         policy = self._policy
         stint_distance_m = max(1.0, sample.total_laps * LAP_LENGTH_M)
         progress = clamp(sample.total_distance_m / stint_distance_m, 0.0, 1.0)
+        # The allowance is the energy that ends the stint exactly on the target
+        # reserve, not on the 2 % hard floor. Judging against the floor let the
+        # dashboard report "under budget" next to a 1.6 % projection, which is
+        # incoherent to a judge and useless to a driver.
         usable_energy_kwh = (
-            max(0.0, self._soc_start - policy.reserve_floor_pct) / 100.0
+            max(0.0, self._soc_start - policy.target_finish_soc_pct) / 100.0
         ) * PACK_CAPACITY_KWH
         allowed_kwh = usable_energy_kwh * progress
         used_kwh = max(0.0, sample.cum_energy_kwh - (self._energy_start or 0.0))
@@ -93,6 +97,7 @@ class EnergyBudgetManager:
         return BudgetState(
             status=status,
             allowed_energy_kwh=allowed_kwh,
+            budget_total_kwh=usable_energy_kwh,
             deviation_kwh=deviation_kwh,
             target_finish_soc_pct=target,
             reserve_floor_pct=policy.reserve_floor_pct,

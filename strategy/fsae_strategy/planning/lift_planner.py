@@ -29,6 +29,7 @@ from ..core.types import (
     TelemetrySample,
     TrackSample,
 )
+from ..core.vehicle import clamp
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,8 @@ class PlannerConfig:
     save_dwell_s: float = 2.0
     #: Keep coasting a little past the window if the driver has not braked yet.
     hold_until_brake_m: float = 2_000.0
+    #: Distance used when no adaptive recommendation is supplied (metres).
+    default_lift_m: float = 50.0
 
 
 class LiftPlanner:
@@ -87,6 +90,7 @@ class LiftPlanner:
         budget: BudgetState,
         prediction: EnergyPrediction,
         critical: bool,
+        lift_distance_m: float | None = None,
     ) -> LiftPlan:
         cfg = self._config
         pressure = budget.target_finish_soc_pct - prediction.projected_finish_soc_pct
@@ -103,12 +107,20 @@ class LiftPlanner:
         )
         min_speed = cfg.critical_min_speed_kmh if critical else cfg.min_speed_kmh
         dist_to_brake = track.dist_to_next_brake_m
+
+        # The adaptive governor owns *how far out* the driver lifts; the planner
+        # only owns whether a lift is legal here. Critical reserves open the cue
+        # as early as the judged band allows.
+        requested_m = cfg.default_lift_m if lift_distance_m is None else lift_distance_m
+        if critical:
+            requested_m = max(requested_m, cfg.critical_approach_max_m)
+        entry_m = clamp(requested_m, window_min, window_max)
         in_window = window_min <= dist_to_brake <= window_max
 
         suppression = self._suppression_reason(
             sample=sample, track=track, min_speed=min_speed
         )
-        eligible = in_window and suppression is None
+        eligible = window_min <= dist_to_brake <= entry_m and suppression is None
 
         self._update_cue(eligible and save_required, sample.time_s)
         reason = self._reason(
@@ -125,6 +137,8 @@ class LiftPlanner:
             save_required=save_required,
             in_window=in_window,
             reason=reason,
+            lift_distance_m=entry_m,
+            remaining_lift_m=dist_to_brake if self._cue_active else 0.0,
         )
 
     # ------------------------------------------------------------------ internals
@@ -177,6 +191,8 @@ class LiftPlanner:
                 f"{prediction.projected_finish_soc_pct:.1f}% < target "
                 f"{budget.target_finish_soc_pct:.1f}%"
             )
+        if save_required and in_window:
+            return "saving - holding lift for this approach"
         if save_required and not in_window:
             return "save mode armed - waiting for next braking approach"
         if save_required and suppression is not None:

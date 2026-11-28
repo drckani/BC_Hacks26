@@ -162,6 +162,8 @@ class BudgetState:
     deviation_kwh: float
     target_finish_soc_pct: float
     reserve_floor_pct: float
+    #: Full-stint allowance that lands exactly on the target reserve.
+    budget_total_kwh: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +174,10 @@ class LiftPlan:
     save_required: bool
     in_window: bool
     reason: str
+    #: Distance before the braking zone at which the lift begins (metres).
+    lift_distance_m: float = 0.0
+    #: Metres of coasting still requested at this instant.
+    remaining_lift_m: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +223,11 @@ class StrategyDecision:
     save_required: bool
     in_lift_window: bool
     filtered_voltage_v: float
+    lift_distance_m: float = 0.0
+    remaining_lift_m: float = 0.0
+    energy_deficit_kwh: float = 0.0
+    expected_energy_kwh: float = 0.0
+    confidence_pct: float = 0.0
 
     def to_payload(self) -> dict[str, int]:
         """BC Hacks submission contract: ``{"lift_cue": 0 | 1}``."""
@@ -234,4 +245,9 @@ class StrategyDecision:
             "saveRequired": self.save_required,
             "inLiftWindow": self.in_lift_window,
             "filteredVoltageV": round(self.filtered_voltage_v, 2),
+            "liftDistanceM": round(self.lift_distance_m, 1),
+            "remainingLiftM": round(self.remaining_lift_m, 1),
+            "energyDeficitKwh": round(self.energy_deficit_kwh, 4),
+            "expectedEnergyKwh": round(self.expected_energy_kwh, 4),
+            "confidencePct": round(self.confidence_pct, 1),
         }

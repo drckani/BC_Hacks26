@@ -47,6 +47,15 @@ class LimitEnvelope(ApiModel):
     max_dc_power_kw: float = Field(alias="maxDcPowerKw")
 
 
+class GovernorDescriptor(ApiModel):
+    deadband_kwh: float
+    smoothing_alpha: float
+    gain_m_per_kwh: float
+    max_adjust_m: float
+    slew_m_per_s: float
+    maturity_s: float
+
+
 class StrategyDescriptor(ApiModel):
     version: str
     control_period_s: float
@@ -62,3 +71,6 @@ class StrategyDescriptor(ApiModel):
     critical_voltage_v: float
     filter_alpha: float
     limits: LimitEnvelope
+    lift_band_m: list[float]
+    base_lift_m: float
+    governor: GovernorDescriptor

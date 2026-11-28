@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .control.driver_state import DriverStatePolicy, DriverStateResolver
+from .control.energy_governor import EnergyGovernor, GovernorConfig
 from .core.constants import (
     CONTROL_PERIOD_S,
     DC_POWER_LIMIT_KW,
@@ -44,6 +45,7 @@ class StrategyConfig:
     predictor: PredictorConfig = PredictorConfig()
     budget: BudgetPolicy = BudgetPolicy()
     planner: PlannerConfig = PlannerConfig()
+    governor: GovernorConfig = GovernorConfig()
     driver: DriverStatePolicy = DriverStatePolicy()
     control_period_s: float = CONTROL_PERIOD_S
 
@@ -62,6 +64,7 @@ class StrategyEngine:
         self._predictor = LinearEnergyPredictor(self._config.predictor)
         self._budget = EnergyBudgetManager(self._config.budget)
         self._planner = LiftPlanner(self._config.planner)
+        self._governor = EnergyGovernor(self._config.governor)
         self._driver = DriverStateResolver(self._config.driver)
         self._last_time_s: float | None = None
         self._last_lap = 0
@@ -76,6 +79,7 @@ class StrategyEngine:
         self._predictor.reset()
         self._budget.reset()
         self._planner.reset()
+        self._governor.reset()
         self._last_time_s = None
         self._last_lap = 0
 
@@ -96,12 +100,21 @@ class StrategyEngine:
             sample.soc_pct <= self._config.driver.critical_soc_pct
             or filtered.voltage_v <= self._config.driver.critical_voltage_v
         )
+        # The governor turns actual-vs-expected energy into how far before the
+        # next braking zone the driver should lift. It is updated after the
+        # budget so it sees the same allowance the cue is judged against.
+        governor = self._governor.update(
+            time_s=sample.time_s,
+            cum_energy_kwh=sample.cum_energy_kwh,
+            allowed_energy_kwh=budget.allowed_energy_kwh,
+        )
         plan = self._planner.evaluate(
             sample=sample,
             track=track_sample,
             budget=budget,
             prediction=prediction,
             critical=critical,
+            lift_distance_m=governor.lift_distance_m,
         )
 
         if critical:
@@ -132,6 +145,11 @@ class StrategyEngine:
             save_required=plan.save_required,
             in_lift_window=plan.in_window,
             filtered_voltage_v=filtered.voltage_v,
+            lift_distance_m=plan.lift_distance_m,
+            remaining_lift_m=plan.remaining_lift_m,
+            energy_deficit_kwh=governor.deviation_kwh,
+            expected_energy_kwh=governor.expected_energy_kwh,
+            confidence_pct=governor.confidence_pct,
         )
 
     def step_payload(
@@ -161,6 +179,19 @@ class StrategyEngine:
             "criticalSocPct": self._config.driver.critical_soc_pct,
             "criticalVoltageV": self._config.driver.critical_voltage_v,
             "filterAlpha": self._config.filter.alpha,
+            "liftBandM": [
+                self._config.governor.min_lift_m,
+                max(self._config.governor.max_lift_m, self._config.planner.critical_approach_max_m),
+            ],
+            "baseLiftM": self._config.governor.base_lift_m,
+            "governor": {
+                "deadbandKwh": self._config.governor.deadband_kwh,
+                "smoothingAlpha": self._config.governor.smoothing_alpha,
+                "gainMPerKwh": self._config.governor.gain_m_per_kwh,
+                "maxAdjustM": self._config.governor.max_adjust_m,
+                "slewMPerS": self._config.governor.slew_m_per_s,
+                "maturityS": self._config.governor.maturity_s,
+            },
             "limits": {
                 "minFinishSocPct": MIN_FINISH_SOC_PCT,
                 "cutoffVoltageV": PACK_CUTOFF_VOLTAGE_V,

@@ -15,6 +15,7 @@ from __future__ import annotations
 from .analysis.lap_analyzer import LapAnalyzer, LapSample, LapSummary
 from .bc_hacks import BC_HacksSubmission, build_submission
 from .control.driver_state import DriverStatePolicy, DriverStateResolver
+from .control.energy_governor import EnergyGovernor, GovernorConfig, GovernorState
 from .control.hysteresis import HysteresisConfig, HysteresisController
 from .core.constants import (
     CONTROL_RATE_HZ,
@@ -57,9 +58,12 @@ __all__ = [
     "DriverStatePolicy",
     "DriverStateResolver",
     "EnergyBudgetManager",
+    "EnergyGovernor",
     "EnergyPrediction",
     "EnergyPredictor",
     "FilterConfig",
+    "GovernorConfig",
+    "GovernorState",
     "HysteresisConfig",
     "HysteresisController",
     "LAP_LENGTH_M",

@@ -8,19 +8,24 @@ explain a strategy decision to a judge.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from fsae_strategy import (
     CONTROL_RATE_HZ,
+    MIN_FINISH_SOC_PCT,
+    PACK_CAPACITY_KWH,
     STRATEGY_VERSION,
+    TARGET_FINISH_SOC_PCT,
     LapAnalyzer,
     LapSample,
     StrategyDecision,
     StrategyEngine,
     TrackModel,
 )
+from fsae_strategy.core.constants import GRAVITY_M_S2
 
 from ..datasets import SESSION_DEFINITIONS, TelemetryDataset
 from .plant import CircuitPlant
@@ -42,6 +47,21 @@ def _round(value: float, digits: int = 3) -> float:
     return round(float(value), digits)
 
 
+def _finite(value: float, digits: int = 2) -> float:
+    """Round a float for the wire, mapping NaN/inf to zero.
+
+    A replay frame is JSON; a non-finite number would serialise as ``NaN`` and
+    break the client parser. Telemetry-derived values (curvature, acceleration)
+    can legitimately be undefined at standstill, so they are neutralised here
+    rather than at every call site.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(number, digits) if math.isfinite(number) else 0.0
+
+
 class ReplayRunner:
     """Closed-loop replay builder."""
 
@@ -54,6 +74,7 @@ class ReplayRunner:
         frames = self._simulate(dataset, track, engine=engine)
         baseline = self._simulate(dataset, track, engine=None)
         self._attach_baseline(frames, baseline)
+        self._annotate_compliance(frames)
 
         lap_samples = [
             LapSample(
@@ -95,7 +116,7 @@ class ReplayRunner:
         }
 
         return ReplayBundle(
-            session=self._session_payload(dataset, frames, baseline_final),
+            session=self._session_payload(dataset, frames, baseline_final, track=track),
             frames=frames,
             laps=laps,
             summary=summary,
@@ -158,6 +179,7 @@ class ReplayRunner:
                 decision = engine.step(telemetry, track_sample.to_payload())
 
             cue = bool(decision.lift_cue) if decision is not None else False
+            speed_before_m_s = state.speed_kmh / 3.6
             state = plant.update(
                 ref_speed_kmh=speed_kmh,
                 ref_power_kw=float(row.dc_power_kw),
@@ -168,6 +190,9 @@ class ReplayRunner:
                 dt_s=0.1,
             )
             elapsed_s += state.elapsed_s
+            g_long = 0.0
+            if state.elapsed_s > 1e-6:
+                g_long = (state.speed_kmh / 3.6 - speed_before_m_s) / state.elapsed_s / GRAVITY_M_S2
             frames.append(
                 self._frame(
                     index=index,
@@ -180,6 +205,8 @@ class ReplayRunner:
                     state=state,
                     track_sample=track_sample,
                     decision=decision,
+                    g_long=g_long,
+                    track_length_m=track.length_m,
                 )
             )
         return frames
@@ -197,6 +224,8 @@ class ReplayRunner:
         state: Any,
         track_sample: Any,
         decision: StrategyDecision | None,
+        g_long: float = 0.0,
+        track_length_m: float = 0.0,
     ) -> dict[str, Any]:
         if decision is not None:
             mode = decision.mode.value
@@ -211,11 +240,17 @@ class ReplayRunner:
             budget_status = decision.budget_status.value
             save_required = decision.save_required
             in_window = decision.in_lift_window
+            lift_distance = decision.lift_distance_m
+            remaining_lift = decision.remaining_lift_m
+            deficit = decision.energy_deficit_kwh
+            expected = decision.expected_energy_kwh
+            confidence = decision.confidence_pct
         else:
             mode, cue, cue_label, severity, pulse = "PUSH", "GREEN", "PUSH", 0.0, 0.0
             lift_cue, reason = 0, "baseline - unmanaged"
             projected, deviation = 0.0, 0.0
             budget_status, save_required, in_window = "ON_TARGET", False, False
+            lift_distance = remaining_lift = deficit = expected = confidence = 0.0
 
         return {
             "index": index,
@@ -251,7 +286,41 @@ class ReplayRunner:
             "baselineEnergyKwh": 0.0,
             "baselineSpeedKmh": 0.0,
             "baselineVoltageV": 0.0,
+            "gLat": _finite(
+                (state.speed_kmh / 3.6) ** 2 * track_sample.curvature_inv_m / GRAVITY_M_S2
+            ),
+            "gLong": _finite(g_long),
+            "liftDistanceM": _round(lift_distance, 1),
+            "remainingLiftM": _round(remaining_lift, 1),
+            "energyDeficitKwh": _round(deficit, 4),
+            "expectedEnergyKwh": _round(expected, 4),
+            "confidencePct": _round(confidence, 1),
+            "compliancePct": 100.0,
+            "nextBrakeAtM": _round(
+                (lap_distance_m + track_sample.dist_to_next_brake_m) % max(1.0, track_length_m), 1
+            ),
         }
+
+    @staticmethod
+    def _annotate_compliance(frames: list[dict[str, Any]]) -> None:
+        # A cue is obeyed when the recorded driver actually answers it: the
+        # throttle must fall by at least 30 points, or below 5 %, within two
+        # seconds of the cue being issued. Mere corner coasting is not credit.
+        total = 0
+        obeyed = 0
+        for index, frame in enumerate(frames):
+            if frame["liftCue"] == 1 and (index == 0 or frames[index - 1]["liftCue"] == 0):
+                total += 1
+                reference = frame["throttlePct"]
+                horizon_s = frame["timeS"] + 2.0
+                cursor = index
+                while cursor < len(frames) and frames[cursor]["timeS"] <= horizon_s:
+                    throttle = frames[cursor]["throttlePct"]
+                    if throttle < 5.0 or throttle <= reference - 30.0:
+                        obeyed += 1
+                        break
+                    cursor += 1
+            frame["compliancePct"] = round(100.0 * obeyed / total, 1) if total else 100.0
 
     @staticmethod
     def _attach_baseline(
@@ -265,9 +334,25 @@ class ReplayRunner:
 
     @staticmethod
     def _session_payload(
-        dataset: TelemetryDataset, frames: list[dict[str, Any]], baseline_final: dict[str, Any]
+        dataset: TelemetryDataset,
+        frames: list[dict[str, Any]],
+        baseline_final: dict[str, Any],
+        *,
+        track: TrackModel,
     ) -> dict[str, Any]:
         definition = dataset.definition
+        start_soc_pct = dataset.start_soc_pct
+        usable_kwh = max(0.0, start_soc_pct - MIN_FINISH_SOC_PCT) / 100.0 * PACK_CAPACITY_KWH
+        budget = {
+            "capacityKwh": PACK_CAPACITY_KWH,
+            "usableKwh": _round(usable_kwh, 3),
+            "targetFinishKwh": _round(TARGET_FINISH_SOC_PCT / 100.0 * PACK_CAPACITY_KWH, 3),
+            "lapBudgetKwh": _round(usable_kwh / max(1, dataset.lap_count), 3),
+            "targetFinishSocPct": TARGET_FINISH_SOC_PCT,
+            "reserveFloorPct": MIN_FINISH_SOC_PCT,
+            "startSocPct": _round(start_soc_pct, 2),
+            "trackLengthM": _round(track.length_m, 1),
+        }
         return {
             "id": definition.id,
             "label": definition.label,
@@ -280,6 +365,7 @@ class ReplayRunner:
             "sampleRateHz": CONTROL_RATE_HZ,
             "durationS": _round(frames[-1]["timeS"], 2),
             "baselineDurationS": _round(baseline_final["timeS"], 2),
+            "budget": budget,
         }
 
 

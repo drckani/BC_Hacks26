@@ -46,7 +46,20 @@ export interface StrategyDescriptor {
   criticalVoltageV: number;
   filterAlpha: number;
   limits: StrategyLimits;
+  /** Judged lift band [min, max] in metres before the braking zone. */
+  liftBandM: [number, number];
+  baseLiftM: number;
+  governor: GovernorDescriptor;
   availableSessions: { id: string; label: string }[];
+}
+
+export interface GovernorDescriptor {
+  deadbandKwh: number;
+  smoothingAlpha: number;
+  gainMPerKwh: number;
+  maxAdjustM: number;
+  slewMPerS: number;
+  maturityS: number;
 }
 
 export interface ReplayFrame {
@@ -83,6 +96,35 @@ export interface ReplayFrame {
   baselineEnergyKwh: number;
   baselineSpeedKmh: number;
   baselineVoltageV: number;
+  /** Lateral acceleration derived from speed and track curvature (g). */
+  gLat: number;
+  /** Longitudinal acceleration derived from the plant step (g). */
+  gLong: number;
+  /** Distance before the next braking zone at which a lift is recommended. */
+  liftDistanceM: number;
+  /** Coasting still requested right now (metres). */
+  remainingLiftM: number;
+  /** Governor deviation: positive means more energy spent than planned. */
+  energyDeficitKwh: number;
+  /** Cumulative energy allowance at this distance. */
+  expectedEnergyKwh: number;
+  /** Confidence of the adaptive governor in its own projection (%). */
+  confidencePct: number;
+  /** Share of issued cues the recorded driver actually answered (%). */
+  compliancePct: number;
+  /** Absolute lap distance of the upcoming braking zone (metres). */
+  nextBrakeAtM: number;
+}
+
+export interface EnergyBudget {
+  capacityKwh: number;
+  usableKwh: number;
+  targetFinishKwh: number;
+  lapBudgetKwh: number;
+  targetFinishSocPct: number;
+  reserveFloorPct: number;
+  startSocPct: number;
+  trackLengthM: number;
 }
 
 export interface LapSummary {
@@ -153,6 +195,7 @@ export interface ReplaySession {
   sampleRateHz: number;
   durationS: number;
   baselineDurationS: number;
+  budget: EnergyBudget;
 }
 
 export interface ReplayBundle {

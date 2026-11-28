@@ -1,0 +1,59 @@
+import { useMemo } from "react";
+import type { ReplayBundle, ReplayFrame } from "@shared/contracts";
+import type { ReplayClock } from "@/hooks/useReplayClock";
+import { downsample } from "@/lib/series";
+import { ReplayControls } from "@/components/dashboard/ReplayControls";
+import { SessionStrip } from "@/components/dashboard/SessionStrip";
+import { TelemetryCharts } from "@/components/dashboard/TelemetryCharts";
+import { StrategyTrace } from "@/components/dashboard/StrategyTrace";
+import { DecisionPanel } from "@/components/dashboard/DecisionPanel";
+import { TrackMapPanel } from "@/components/dashboard/TrackMapPanel";
+import { LapTable } from "@/components/dashboard/LapTable";
+
+interface EngineeringDashboardProps {
+  bundle: ReplayBundle;
+  clock: ReplayClock;
+  frame: ReplayFrame;
+}
+
+/** Pit-wall analysis surface: replay, channels, strategy rationale, lap ledger. */
+export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashboardProps) {
+  const chartData = useMemo(() => downsample(bundle.frames, 900), [bundle.frames]);
+
+  return (
+    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pb-1 pr-1">
+      <div className="flex items-baseline gap-3">
+        <span className="eyebrow">Engineering dashboard</span>
+        <span className="truncate text-[11px] text-ink-faint" title={bundle.session.description}>
+          {bundle.session.description}
+        </span>
+      </div>
+
+      <ReplayControls
+        clock={clock}
+        frameCount={bundle.frames.length}
+        totalDurationS={bundle.summary.durationS}
+        frameTimeS={frame.timeS}
+      />
+
+      <SessionStrip summary={bundle.summary} strategy={bundle.strategy} />
+
+      <TelemetryCharts
+        data={chartData}
+        cursorS={frame.timeS}
+        cutoffVoltageV={bundle.strategy.limits.cutoffVoltageV}
+        reserveSocPct={bundle.strategy.reserveFloorPct}
+      />
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.15fr_1fr]">
+        <StrategyTrace frames={bundle.frames} cursorS={frame.timeS} totalDurationS={bundle.summary.durationS} />
+        <DecisionPanel frame={frame} strategy={bundle.strategy} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.05fr_1fr]">
+        <TrackMapPanel track={bundle.track} frame={frame} />
+        <LapTable laps={bundle.laps} activeLap={frame.lap} />
+      </div>
+    </div>
+  );
+}

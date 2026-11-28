@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+/* Design tokens. Everything visual references these, so a team livery can be
+   re-skinned in one place without touching components. */
+@theme {
+  --color-void: #07080a;
+  --color-surface: #0d1014;
+  --color-panel: #12161c;
+  --color-panel-raised: #171c24;
+  --color-line: #222932;
+  --color-line-strong: #333d49;
+  --color-ink: #e9eef4;
+  --color-ink-muted: #93a0af;
+  --color-ink-faint: #5d6875;
+  --color-accent: #35e07f;
+  --color-caution: #ffb01f;
+  --color-critical: #ff4d4f;
+  --color-data: #49c8f0;
+  --color-violet: #9b8cff;
+
+  --font-sans: "Inter", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, "Menlo", monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Telemetry must never reflow while the driver reads it. */
+.tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+
+/* Native controls, tuned for a dark pit-wall screen. */
+select,
+input[type="range"] {
+  accent-color: var(--color-data);
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-line-strong);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  border: 2px solid var(--color-void);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-line-strong);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-void);
+  border-radius: 999px;
+  background: var(--color-ink);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 999px;
+  border: 3px solid var(--color-void);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -66,6 +66,19 @@ PYTHONPATH=strategy:backend .venv/bin/python -m uvicorn race_engineer.main:app \
 cd frontend && npm install && npm run dev
 ```
 
+### If Vite says "Failed to resolve import @react-three/fiber"
+
+The 3D cockpit added `three`, `@react-three/fiber` and `@react-three/drei` to
+`frontend/package.json`. Vite reports a stale `node_modules` as a missing import
+inside the file that imports it. Install once and restart:
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+`npm run dev` and `npm run build` now run `scripts/ensure-deps.mjs` first and
+print this exact instruction instead of a transform traceback.
+
 Open <http://localhost:3000>. The Vite dev server proxies `/api` to port 8000.
 `make api`, `make web`, `make data`, `make test` wrap the same commands.
 

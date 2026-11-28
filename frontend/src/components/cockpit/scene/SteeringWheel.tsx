@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import type { ReplayFrame } from "@shared/contracts";
-import { createDash } from "./dashTexture";
+import { createWheelPlate } from "./wheelTexture";
 import { clamp } from "@/lib/format";
 
 const CUE_COLORS: Record<ReplayFrame["driverCue"], string> = {
@@ -14,51 +14,34 @@ const CUE_COLORS: Record<ReplayFrame["driverCue"], string> = {
 const WHEELBASE_M = 1.6;
 const STEER_RATIO = 3.8;
 
+const SUEDE = "#17181a";
+const CARBON = "#101418";
+const CAP = "#e8e8e6";
+
+const ROTARY_COLORS = ["#e05252", "#e0a64a", "#e8e05a", "#5ecb6a", "#4fb6d8", "#5a7fe0", "#a56ae0", "#e06ab0"];
+
 /**
- * Compact FSAE steering wheel with a digital dash and the driver cue LED bar.
- *
- * The cue lives at the top centre of the rim, in the driver's foveal-to-
- * peripheral band. It is the only element on the wheel that changes state:
- * steady green, a slow amber breath, a slightly faster red breath. Colour and
- * intensity are damped, so a state change reads as a fade rather than a flash.
+ * Formula SAE steering wheel, modelled from the reference car: carbon face
+ * plate with team branding, suede grips with white end caps, mirrored button
+ * clusters, two colour-ringed rotary selectors, and the cue LED bar along the
+ * top edge of the rim.
  */
-export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabel: string }) {
+export function SteeringWheel({ frame }: { frame: ReplayFrame }) {
   const wheel = useRef<THREE.Group>(null);
   const segments = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
-
   const cueColor = useRef(new THREE.Color(CUE_COLORS[frame.driverCue]));
+  const plate = useMemo(() => createWheelPlate(), []);
 
-  const dash = useMemo(() => createDash(), []);
-
-  useEffect(() => {
-    dash.draw({
-      speedKmh: frame.speedKmh,
-      mode: frame.mode,
-      distToBrakeM: frame.distToNextBrakeM,
-      braking: frame.brakingZone === 1,
-      socPct: frame.socPct,
-      lapLabel,
-      cue: frame.driverCue,
-    });
-  }, [dash, frame, lapLabel]);
-
-  useEffect(() => {
-    return () => {
-      dash.texture.dispose();
-      dash.canvas.remove();
-    };
-  }, [dash]);
+  useEffect(() => () => plate.texture.dispose(), [plate]);
 
   useFrame((state, delta) => {
     const target = new THREE.Color(CUE_COLORS[frame.driverCue]);
-    // 0.4 s perceived transition: no abrupt colour jumps.
-    const blend = 1 - Math.exp(-delta * 6);
-    cueColor.current.lerp(target, blend);
+    // 0.4 s perceived transition: a state change fades, it never snaps.
+    cueColor.current.lerp(target, 1 - Math.exp(-delta * 6));
 
     const clock = state.clock.elapsedTime;
     const phase = frame.pulsePeriodS > 0.5 ? frame.pulsePeriodS : 2.6;
     const breath = 0.5 + 0.5 * Math.sin((clock / phase) * Math.PI * 2);
-    // Green is a steady glow; amber and red breathe within a smooth envelope.
     const pulse = frame.driverCue === "GREEN" ? 1 : 0.42 + 0.58 * breath;
     const intensity =
       frame.driverCue === "RED" ? 2.4 * pulse : frame.driverCue === "YELLOW" ? 1.7 * pulse : 1.15;
@@ -70,10 +53,7 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
       material.emissiveIntensity = intensity;
     }
 
-
     if (wheel.current) {
-      // Steering angle from the same curvature the strategy sees: lateral
-      // acceleration at the current speed is v^2 * kappa.
       const speed = Math.max(frame.speedKmh / 3.6, 1);
       const curvature = (frame.gLat * 9.81) / (speed * speed);
       const steer = clamp(Math.atan(WHEELBASE_M * curvature) * STEER_RATIO, -0.6, 0.6);
@@ -81,48 +61,99 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
     }
   });
 
+  const buttonRows: Array<{ x: number; y: number; color: string }> = [
+    { x: -0.082, y: -0.012, color: "#cf3b3b" },
+    { x: -0.1, y: -0.05, color: "#3f6fd8" },
+    { x: -0.062, y: -0.07, color: "#2f9e57" },
+    { x: -0.028, y: -0.082, color: "#1b2228" },
+    { x: 0.082, y: -0.012, color: "#cf3b3b" },
+    { x: 0.1, y: -0.05, color: "#3f6fd8" },
+    { x: 0.062, y: -0.07, color: "#2f9e57" },
+    { x: 0.028, y: -0.082, color: "#1b2228" },
+  ];
+
   return (
-    <group position={[0, 0.63, -0.31]} rotation-x={-0.42}>
+    <group position={[0, 0.6, -0.36]} rotation-x={-0.38}>
       <group ref={wheel}>
-        {/* Rim and hub. */}
+        {/* Rim. */}
         <mesh>
-          <torusGeometry args={[0.142, 0.016, 10, 42]} />
-          <meshStandardMaterial color="#11161a" roughness={0.85} metalness={0.15} />
+          <torusGeometry args={[0.152, 0.017, 12, 48]} />
+          <meshStandardMaterial color={CARBON} roughness={0.55} metalness={0.35} />
         </mesh>
-        <mesh position={[0, 0, 0.008]} rotation-x={Math.PI / 2}>
-          <cylinderGeometry args={[0.052, 0.052, 0.036, 20]} />
-          <meshStandardMaterial color="#232b31" metalness={0.7} roughness={0.35} />
+
+        {/* Suede grips with white end caps. */}
+        {[-1, 1].map((side) => (
+          <group key={side}>
+            <mesh position={[side * 0.126, -0.028, 0]} rotation-z={side * (Math.PI / 2 - 0.16)}>
+              <capsuleGeometry args={[0.026, 0.075, 8, 16]} />
+              <meshStandardMaterial color={SUEDE} roughness={0.98} metalness={0} />
+            </mesh>
+            <mesh position={[side * 0.138, -0.083, 0]} rotation-z={side * 0.22}>
+              <cylinderGeometry args={[0.025, 0.025, 0.026, 14]} />
+              <meshStandardMaterial color={CAP} roughness={0.5} metalness={0.1} />
+            </mesh>
+            <mesh position={[side * 0.128, 0.043, 0]} rotation-z={side * 0.12}>
+              <cylinderGeometry args={[0.026, 0.026, 0.024, 14]} />
+              <meshStandardMaterial color={CAP} roughness={0.5} metalness={0.1} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Carbon face plate with branding. */}
+        <mesh position={[0, 0, 0.004]}>
+          <boxGeometry args={[0.148, 0.112, 0.012]} />
+          <meshStandardMaterial color={CARBON} roughness={0.42} metalness={0.4} />
         </mesh>
-        {[0, 1, 2].map((spoke) => (
-          <mesh key={spoke} rotation-z={(spoke * Math.PI * 2) / 3 + Math.PI / 2} position={[0, 0, 0.002]}>
-            <boxGeometry args={[0.018, 0.1, 0.014]} />
-            <meshStandardMaterial color="#2a3238" metalness={0.7} roughness={0.4} />
+        <mesh position={[0, 0, 0.0115]}>
+          <planeGeometry args={[0.138, 0.104]} />
+          <meshBasicMaterial map={plate.texture} toneMapped={false} />
+        </mesh>
+
+        {/* Mirrored button clusters. */}
+        {buttonRows.map((button, index) => (
+          <mesh key={index} position={[button.x, button.y, 0.016]} rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.0085, 0.0085, 0.008, 12]} />
+            <meshStandardMaterial color={button.color} roughness={0.5} metalness={0.2} />
           </mesh>
         ))}
 
-        {/* Mounted dash. The bezel is opaque and one millimetre proud of the
-            screen so nothing behind the wheel can bleed into the display. */}
-        <mesh position={[0, -0.004, 0.017]}>
-          <boxGeometry args={[0.208, 0.126, 0.008]} />
-          <meshStandardMaterial color="#05080a" roughness={0.75} metalness={0.2} />
-        </mesh>
-        <mesh position={[0, -0.004, 0.0225]}>
-          <planeGeometry args={[0.196, 0.114]} />
-          <meshBasicMaterial map={dash.texture} toneMapped={false} />
-        </mesh>
-
-        {/* Binnacle: closes the gap between dash and rim so nothing behind the
-            wheel reads as a display element. */}
-        <mesh position={[0, 0.092, 0.016]}>
-          <boxGeometry args={[0.185, 0.076, 0.01]} />
-          <meshStandardMaterial color="#090d10" roughness={0.9} metalness={0.1} />
-        </mesh>
+        {/* Rotary selectors with colour rings. */}
+        {[-1, 1].map((side) => (
+          <group key={side} position={[side * 0.046, -0.048, 0.016]}>
+            {Array.from({ length: 12 }, (_, index) => {
+              const color = ROTARY_COLORS[index % ROTARY_COLORS.length];
+              const angle = (index / 12) * Math.PI * 2;
+              return (
+                <mesh
+                  key={index}
+                  position={[Math.cos(angle) * 0.0165, Math.sin(angle) * 0.0165, 0]}
+                  rotation={[0, 0, angle]}
+                >
+                  <boxGeometry args={[0.0062, 0.0042, 0.003]} />
+                  <meshStandardMaterial color={color} roughness={0.45} emissive={color} emissiveIntensity={0.15} />
+                </mesh>
+              );
+            })}
+            <mesh rotation-x={Math.PI / 2}>
+              <cylinderGeometry args={[0.012, 0.012, 0.012, 16]} />
+              <meshStandardMaterial color="#0d1114" roughness={0.5} metalness={0.4} />
+            </mesh>
+            <mesh position={[0, 0.009, 0.001]}>
+              <boxGeometry args={[0.003, 0.007, 0.002]} />
+              <meshStandardMaterial color="#f2f5f7" />
+            </mesh>
+          </group>
+        ))}
 
         {/* Cue bar: seven segments across the top of the rim. */}
-        <group position={[0, 0.127, 0.02]}>
+        <group position={[0, 0.161, 0.012]}>
+          <mesh position={[0, 0, -0.006]}>
+            <boxGeometry args={[0.148, 0.019, 0.008]} />
+            <meshStandardMaterial color="#070a0c" roughness={0.9} />
+          </mesh>
           {Array.from({ length: 7 }, (_, index) => (
-            <mesh key={index} position={[(index - 3) * 0.019, 0, 0]}>
-              <boxGeometry args={[0.014, 0.011, 0.006]} />
+            <mesh key={index} position={[(index - 3) * 0.0185, 0, 0]}>
+              <boxGeometry args={[0.013, 0.01, 0.006]} />
               <meshStandardMaterial
                 ref={(material) => {
                   segments.current[index] = material;
@@ -135,26 +166,7 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
               />
             </mesh>
           ))}
-
         </group>
-
-        {/* Buttons: torque map, regen, radio, dash page. */}
-        {[
-          [-0.07, -0.052],
-          [-0.03, -0.066],
-          [0.03, -0.066],
-          [0.07, -0.052],
-        ].map(([x, y], index) => (
-          <mesh key={index} position={[x, y, 0.012]} rotation-x={Math.PI / 2}>
-            <cylinderGeometry args={[0.009, 0.009, 0.008, 12]} />
-            <meshStandardMaterial
-              color={index === 0 ? "#c8393d" : index === 3 ? "#35e08a" : "#39424a"}
-              emissive={index === 0 ? "#c8393d" : "#000000"}
-              emissiveIntensity={index === 0 ? 0.4 : 0}
-              roughness={0.6}
-            />
-          </mesh>
-        ))}
       </group>
     </group>
   );

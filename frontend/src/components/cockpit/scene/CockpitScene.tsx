@@ -5,6 +5,7 @@ import type { ReplayFrame, TrackMap } from "@shared/contracts";
 import { TrackPath } from "@/simulation/trackPath";
 import { Chassis, FrontAxle } from "./CarBody";
 import { SteeringWheel } from "./SteeringWheel";
+import { Dashboard } from "./Dashboard";
 import { Circuit } from "./Circuit";
 import { clamp } from "@/lib/format";
 
@@ -16,7 +17,7 @@ interface CockpitSceneProps {
   lapLabel: string;
 }
 
-const EYE: [number, number, number] = [0, 0.96, 0.34];
+const EYE: [number, number, number] = [0, 0.985, 0.37];
 
 /**
  * Keep a usable horizontal field of view at any panel aspect.
@@ -104,7 +105,7 @@ function DriverEye({ frames, positionRef }: { frames: ReplayFrame[]; positionRef
     const speed = current.speedKmh;
 
     const targetRoll = clamp(-gLat * 0.04, -0.09, 0.09);
-    const targetPitch = -0.16 + clamp(-gLong * 0.035, -0.07, 0.07);
+    const targetPitch = -0.13 + clamp(-gLong * 0.035, -0.07, 0.07);
     const targetYaw = clamp(-gLat * 0.04, -0.09, 0.09);
 
     eased.current.roll = smooth(eased.current.roll, targetRoll, 5.5, delta);
@@ -145,17 +146,19 @@ export function CockpitScene({ frames, positionRef, track, frame, lapLabel }: Co
       }}
     >
       <fog attach="fog" args={["#101c1c", 90, 340]} />
-      <ambientLight intensity={1.15} />
-      <hemisphereLight args={["#b6c6d0", "#12211a", 0.85]} />
-      <directionalLight position={[8, 14, -6]} intensity={2.3} />
+      <ambientLight intensity={1.3} />
+      <hemisphereLight args={["#b6c6d0", "#12211a", 0.9]} />
+      <directionalLight position={[8, 14, -6]} intensity={2.6} />
       <directionalLight position={[-6, 8, 10]} intensity={0.7} />
+      <directionalLight position={[-4, 3, -9]} intensity={0.5} color="#9fc4d8" />
       <AdaptiveFov />
 
       {hasTrack && (
         <World frames={frames} positionRef={positionRef} path={path} track={track} />
       )}
       <Car frame={frame} />
-      <SteeringWheel frame={frame} lapLabel={lapLabel} />
+      <Dashboard frame={frame} lapLabel={lapLabel} />
+      <SteeringWheel frame={frame} />
       <DriverEye frames={frames} positionRef={positionRef} />
     </Canvas>
   );

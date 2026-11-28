@@ -12,8 +12,10 @@ car, a wheel, a cue and four small facts.
 ## The cockpit
 
 The driver view is a real-time 3D scene (React Three Fiber), not a video or a
-chart: a spaceframe cockpit, sidepods, nose, outboard front suspension and a
-compact Formula SAE steering wheel, seen from the driver's eye at 0.96 m.
+chart: a carbon monocoque tub with the team's white and yellow stripe run, a
+stalk-mounted digital dash, a switch panel, outboard front suspension and a
+branded Formula SAE steering wheel with suede grips, button clusters and rotary
+selectors. The eye sits at 0.98 m, matching a seated FSAE driver.
 
 The world moves, the car does not. Each display frame samples the telemetry
 stream at a fractional frame position, resolves the circuit pose at that lap
@@ -35,12 +37,16 @@ All of it is damped. Nothing snaps; the driver's head has mass.
 
 | Element | Where | Role |
 | --- | --- | --- |
-| Driver cue | LED bar on the wheel | The only changing instruction |
+| Driver cue | LED bar on the wheel rim | The only changing instruction |
 | Speed | dash | Corner context |
 | Strategy | dash | Push / lift / critical, as a word |
 | Distance to braking | dash | When the window is about to open |
 | Pack level | dash | A short bar, no engineering detail |
-| Lap | header | Where they are in the stint |
+| Lap | dash footer | Where they are in the stint |
+
+The dash is chassis-mounted on a stalk above the wheel, as on the reference car,
+so it does not rotate with the steering. The cue lives on the rim where the
+driver's hands already are.
 
 No projected finish, no budget, no voltage, no margin, no confidence. Those are
 engineering facts and they stay on the engineering side of the split.

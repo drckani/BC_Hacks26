@@ -10,6 +10,7 @@ system and the BC Hacks adapter all talk to this class and nothing below it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -37,7 +38,24 @@ from .energy.voltage_model import VoltageConfig, VoltageModel
 from .input.telemetry_filter import FilterConfig, TelemetryFilter
 from .planning.lift_planner import LiftPlanner, PlannerConfig
 
-STRATEGY_VERSION = "1.0.0"
+STRATEGY_VERSION = "1.1.0"
+
+#: Fields the strategy cannot reason without. A packet missing one of these is
+#: degraded; a packet whose value is not a finite number is a fault.
+REQUIRED_TELEMETRY_FIELDS = (
+    "speed_kmh",
+    "brake_pct",
+    "soc_pct",
+    "bus_voltage_v",
+    "bus_current_a",
+    "lap_distance_m",
+)
+REQUIRED_TRACK_FIELDS = (
+    "dist_to_next_brake_m",
+    "corner_radius_m",
+    "braking_zone",
+    "ref_speed_kmh",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +115,7 @@ class StrategyEngine:
         telemetry: Mapping[str, Any],
         track: Mapping[str, Any],
     ) -> StrategyDecision:
+        status, fault_reason = diagnose_inputs(telemetry, track)
         sample = TelemetrySample.from_payload(telemetry)
         track_sample = TrackSample.from_payload(track)
         self._guard_against_new_stint(sample)
@@ -226,7 +245,11 @@ class StrategyEngine:
 
         self._last_lap = sample.lap
         return StrategyDecision(
-            lift_cue=plan.lift_active,
+            # A fault never raises and never guesses: the cue is dropped, so a
+            # dead sensor cannot masquerade as a confident "no lift needed".
+            lift_cue=plan.lift_active and status != "fault",
+            status=status,
+            fault_reason=fault_reason,
             mode=mode,
             driver_state=driver_state,
             reason=plan_reason,
@@ -359,6 +382,48 @@ class StrategyEngine:
         if restart:
             self.reset()
         self._last_time_s = sample.time_s
+
+
+def diagnose_inputs(
+    telemetry: Mapping[str, Any], track: Mapping[str, Any]
+) -> tuple[str, str]:
+    """Classify the incoming packet: ``ok``, ``degraded`` or ``fault``.
+
+    ``fault`` means a value the strategy needs is present but unusable (NaN,
+    inf, a string where a number belongs) - exactly the case that used to be
+    silently swallowed into a zero cue. ``degraded`` means something is missing
+    or implausible but the rest of the packet is still trustworthy. Both keep
+    ``step()`` from raising, and both are visible to the driver.
+    """
+    faults: list[str] = []
+    problems: list[str] = []
+    for key in REQUIRED_TELEMETRY_FIELDS:
+        if key not in telemetry:
+            problems.append(f"telemetry.{key} missing")
+            continue
+        raw = telemetry.get(key)
+        try:
+            value = float(raw)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            faults.append(f"telemetry.{key} is not a number ({raw!r})")
+            continue
+        if not math.isfinite(value):
+            faults.append(f"telemetry.{key} is not finite ({value!r})")
+    for key in REQUIRED_TRACK_FIELDS:
+        if key not in track:
+            problems.append(f"track.{key} missing")
+    lap_raw = telemetry.get("lap", 1)
+    try:
+        lap = int(round(float(lap_raw)))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        lap = -1
+    if lap != -1 and not 1 <= lap <= 50:
+        problems.append(f"implausible lap {lap}")
+    if faults:
+        return "fault", "; ".join(faults)
+    if problems:
+        return "degraded", "; ".join(problems)
+    return "ok", ""
 
 
 def build_default_engine() -> StrategyEngine:

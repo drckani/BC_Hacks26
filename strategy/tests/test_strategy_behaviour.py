@@ -138,8 +138,11 @@ def test_engine_survives_nan_and_keeps_the_payload_contract() -> None:
         },
         {"dist_to_next_brake_m": "nan", "corner_radius_m": "nan"},
     )
-    assert payload == {"lift_cue": 0} or payload == {"lift_cue": 1}
-    assert set(payload) == {"lift_cue"}
+    # The payload gained "status"/"fault_reason" on purpose: a NaN packet is a
+    # fault the driver must see, not a quiet zero. lift_cue itself is unchanged.
+    assert payload["lift_cue"] in (0, 1)
+    assert set(payload) == {"lift_cue", "status", "fault_reason"}
+    assert payload["status"] == "fault"
 
 
 def test_engine_issues_a_critical_cue_at_low_soc() -> None:

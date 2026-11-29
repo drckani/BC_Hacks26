@@ -251,15 +251,28 @@ class StrategyDecision:
     can_finish: bool = True
     finish_verdict: str = "PUSH"
     average_pace_kmh: float = 0.0
+    # --- input health ---------------------------------------------------
+    #: "ok" | "degraded" | "fault". A faulty sensor must look like a fault, not
+    #: like "the strategy has nothing to say".
+    status: str = "ok"
+    fault_reason: str = ""
     # --- voltage projection (rules gate on terminal voltage, not only SoC) --
     projected_min_voltage_v: float = 0.0
     voltage_margin_v: float = 0.0
     pack_resistance_ohm: float = 0.0
     voltage_pressure_pp: float = 0.0
 
-    def to_payload(self) -> dict[str, int]:
-        """BC Hacks submission contract: ``{"lift_cue": 0 | 1}``."""
-        return {"lift_cue": 1 if self.lift_cue else 0}
+    def to_payload(self) -> dict[str, Any]:
+        """BC Hacks submission contract: ``{"lift_cue": 0 | 1}``.
+
+        Extra keys are permitted by the challenge and are what let a bad sensor
+        show up as a fault instead of as a quiet zero.
+        """
+        return {
+            "lift_cue": 1 if self.lift_cue else 0,
+            "status": self.status,
+            "fault_reason": self.fault_reason,
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -301,4 +314,6 @@ class StrategyDecision:
             "voltageMarginV": round(self.voltage_margin_v, 2),
             "packResistanceOhm": round(self.pack_resistance_ohm, 3),
             "voltagePressurePp": round(self.voltage_pressure_pp, 2),
+            "status": self.status,
+            "faultReason": self.fault_reason,
         }

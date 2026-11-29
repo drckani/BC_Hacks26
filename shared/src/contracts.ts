@@ -127,6 +127,20 @@ export interface ReplayFrame {
   nextBrakeAtM: number;
   /** 1 when the driver must be on the brakes now (red lamp). */
   brakeCue: 0 | 1;
+  /** Metres before the braking zone at which the lift point sits. */
+  liftLeadM: number;
+  /** Metres from here to that lift point; negative once it is behind. */
+  distToLiftPointM: number;
+  /** Offset this braking zone has learned from its own lap history. */
+  liftPointOffsetM: number;
+  /** Laps of evidence behind the learned offset. */
+  liftPointLaps: number;
+  /** True once the offset is frozen because the corner is on plan. */
+  liftPointSettled: boolean;
+  /** Push -> lift -> brake -> corner -> push, in that order. */
+  drivePhase: "PUSH" | "LIFT" | "BRAKE" | "CORNER";
+  /** The single yellow lamp: 1 only after the lift point and before braking. */
+  driverLift: 0 | 1;
   /** Learned lap-to-lap lift offset (positive = earlier). */
   learnedBiasM: number;
   lapPlannedKwh: number;
@@ -211,6 +225,8 @@ export interface TrackPoint {
   distanceM: number;
   xM: number;
   zM: number;
+  /** Elevation of the asphalt at this sample, metres. */
+  yM?: number;
 }
 
 export interface TrackZone {

@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clamp } from "@/lib/format";
 
 const SAMPLE_RATE_HZ = 10;
+/** The pit-wall dashboard only needs a quarter of the telemetry rate. */
+const DASHBOARD_STRIDE = 6;
 
-export interface ReplayClock {
-  index: number;
+/** Transport controls, stable across telemetry ticks. */
+export interface ReplayClockControls {
   playing: boolean;
   speed: number;
-  progress: number;
-  /** Fractional frame position, updated every animation frame (no re-render). */
-  positionRef: React.MutableRefObject<number>;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -19,17 +18,39 @@ export interface ReplayClock {
   setSpeed: (speed: number) => void;
 }
 
+export interface ReplayClock extends ReplayClockControls {
+  /** Same values as the hook's own fields, with a stable identity. */
+  controls: ReplayClockControls;
+  index: number;
+  /** Coarse index for the dashboard: updated at a third of the frame rate. */
+  dashboardIndex: number;
+  progress: number;
+  /** Fractional frame position, updated every animation frame (no re-render). */
+  positionRef: React.MutableRefObject<number>;
+}
+
 /**
  * Wall-clock driven playback over a fixed-rate telemetry trace.
  *
- * The React state (`index`) updates at the telemetry rate; the continuous
- * `positionRef` updates on every animation frame. The 3D cockpit reads the ref,
- * which is what lets a 10 Hz dataset drive 60 FPS motion without re-rendering
- * React sixty times a second.
+ * Three rates share one clock:
+ *
+ *  - the 3D cockpit reads `positionRef`, which moves every animation frame, so
+ *    motion is 60 FPS even though the data is 10 Hz;
+ *  - the cockpit's numbers read `index`, at the telemetry rate;
+ *  - the engineering dashboard reads `dashboardIndex`, at a sixth of that.
+ *
+ * The dashboard is what made playback stutter: four recharts panels plus a map
+ * and a lap ledger reconcile on every React update, and doing that ten times a
+ * second starves the render loop that draws the car. Nothing on a pit wall needs
+ * sub-second updates, so it is the side that gets thinned, not the cockpit.
  */
-export function useReplayClock(frameCount: number, options?: { autoplay?: boolean }): ReplayClock {
+export function useReplayClock(
+  frameCount: number,
+  options?: { autoplay?: boolean },
+): ReplayClock {
   const autoplay = options?.autoplay ?? true;
   const [index, setIndexState] = useState(0);
+  const [dashboardIndex, setDashboardState] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeedState] = useState(1);
   const positionRef = useRef(0);
@@ -39,6 +60,7 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
     indexRef.current = next;
     positionRef.current = next;
     setIndexState(next);
+    setDashboardState(next);
   }, []);
 
   useEffect(() => {
@@ -62,6 +84,9 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
         carry -= wholeFrames;
         indexRef.current = Math.min(frameCount - 1, base + wholeFrames);
         setIndexState(indexRef.current);
+        if (indexRef.current % DASHBOARD_STRIDE === 0 || indexRef.current >= frameCount - 1) {
+          setDashboardState(indexRef.current);
+        }
       }
       positionRef.current = Math.min(frameCount - 1, indexRef.current + carry);
       frameId = requestAnimationFrame(tick);
@@ -108,18 +133,17 @@ export function useReplayClock(frameCount: number, options?: { autoplay?: boolea
 
   const setSpeed = useCallback((next: number) => setSpeedState(clamp(next, 0.25, 8)), []);
 
+  const controls = useMemo<ReplayClockControls>(
+    () => ({ playing, speed, play, pause, toggle, seek, step, reset, setSpeed }),
+    [playing, speed, play, pause, toggle, seek, step, reset, setSpeed],
+  );
+
   return {
+    ...controls,
+    controls,
     index,
-    playing,
-    speed,
+    dashboardIndex,
     progress: frameCount > 1 ? index / (frameCount - 1) : 0,
     positionRef,
-    play,
-    pause,
-    toggle,
-    seek,
-    step,
-    reset,
-    setSpeed,
   };
 }

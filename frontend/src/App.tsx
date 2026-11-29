@@ -15,6 +15,10 @@ export default function App() {
   const frameCount = workspace.bundle?.frames.length ?? 0;
   const clock = useReplayClock(frameCount);
   const frame = workspace.bundle?.frames[clock.index];
+  const dashboardFrame =
+    workspace.bundle?.frames[
+      Math.min(frameCount - 1, Math.max(0, clock.dashboardIndex))
+    ] ?? frame;
 
   const { toggle, step } = clock;
   useEffect(() => {
@@ -46,7 +50,7 @@ export default function App() {
         onChangeView={setView}
       />
 
-      {!workspace.bundle || !frame ? (
+      {!workspace.bundle || !frame || !dashboardFrame ? (
         <StatusScreen status={workspace.status} error={workspace.error} onRetry={workspace.reload} />
       ) : view === "cockpit" ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -59,7 +63,13 @@ export default function App() {
           <div className="min-h-[600px] lg:min-h-0 lg:h-full">
             <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
           </div>
-          <EngineeringDashboard bundle={workspace.bundle} clock={clock} frame={frame} />
+          <EngineeringDashboard
+            bundle={workspace.bundle}
+            controls={clock.controls}
+            frame={dashboardFrame}
+            dashboardIndex={clock.dashboardIndex}
+            frameCount={frameCount}
+          />
         </main>
       )}
     </div>

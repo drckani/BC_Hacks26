@@ -31,10 +31,42 @@ export const fetchStrategy = (signal?: AbortSignal) =>
 export const fetchReplay = (sessionId: string, signal?: AbortSignal) =>
   getJson<ReplayBundle>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/replay`, signal).then(
     (bundle) => {
-      assertReplayContract(bundle);
-      return bundle;
+      const normalised = normaliseSchema2(bundle);
+      assertReplayContract(normalised);
+      return normalised;
     },
   );
+
+/**
+ * Schema 2 adapter.
+ *
+ * The deployed strategy server is the version on `main`: it publishes the
+ * scored coast band (`liftCue`, `liftDistanceM`, `remainingLiftM`, `brakeCue`)
+ * but not the per-corner lift fields this cockpit was built against. Rather
+ * than refuse the server, the three display fields the cockpit needs are
+ * derived from the band cue that schema 2 does publish, in the same order the
+ * driver follows: brake if the lamp is red, lift if the coast band is active,
+ * push otherwise.
+ */
+function normaliseSchema2(bundle: ReplayBundle): ReplayBundle {
+  if (bundle.replaySchema !== 2 || !bundle.frames?.length) return bundle;
+  const frames = bundle.frames.map((frame) => {
+    const row = frame as unknown as Record<string, unknown>;
+    if (row.drivePhase !== undefined) return frame;
+    const phase = frame.brakeCue ? "BRAKE" : frame.liftCue ? "LIFT" : "PUSH";
+    return {
+      ...frame,
+      drivePhase: phase,
+      driverLift: frame.liftCue ? 1 : 0,
+      distToLiftPointM: frame.liftCue ? 0 : Math.max(0, frame.remainingLiftM ?? 0),
+      liftLeadM: frame.liftDistanceM ?? 0,
+      liftPointOffsetM: 0,
+      liftPointLaps: 0,
+      liftPointSettled: false,
+    } as (typeof bundle.frames)[number];
+  });
+  return { ...bundle, frames };
+}
 
 /**
  * Fields the current UI reads without a fallback.

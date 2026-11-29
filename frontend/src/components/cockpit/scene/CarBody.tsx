@@ -1,211 +1,286 @@
-import { useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import type { ReplayFrame } from "@shared/contracts";
 
-const CARBON = "#15191d";
-const CARBON_LIGHT = "#1d2329";
-const TRIM_WHITE = "#eef2f4";
-const TRIM_YELLOW = "#f0b429";
-const RUBBER = "#0c0e10";
-
 /**
- * Carbon monocoque cockpit, modelled from the reference car: high side walls
- * with white and yellow trim running forward, a bulkhead and nose ahead of the
- * driver's feet, a headrest and harness behind, and a stalk-mounted dash.
+ * Formula SAE chassis and front axle, modelled to the class's proportions.
  *
- * The proportions are Formula SAE (0.6-0.7 m cockpit opening, 16-inch wheels),
- * not Formula 1.
+ * The reference is a 1.6 m wheelbase single-seater on 18-inch (457 mm) slicks
+ * running a 1.20 m front track: the driver sits low with the tops of the front
+ * tyres and the pushrod rockers in view, the nose and front wing fill the gap
+ * between them, and the cockpit side walls come up to the driver's elbows.
+ * Nothing here is Formula 1 sized - a 2 m wide car would put the wheels outside
+ * the camera frustum entirely.
  */
-export function Chassis() {
+
+const CARBON = "#39414a";
+const CARBON_DARK = "#262c33";
+const CARBON_LIGHT = "#48525c";
+const TRIM_WHITE = "#e9ece9";
+const TRIM_YELLOW = "#e7b52c";
+const RUBBER = "#3c4044";
+const METAL = "#a7b0b8";
+const DARK_METAL = "#6a747d";
+
+const WHEEL_RADIUS_M = 0.228;
+const WHEEL_WIDTH_M = 0.2;
+const TRACK_HALF_M = 0.68;
+const FRONT_AXLE_Z = -0.98;
+
+export const Chassis = memo(function Chassis() {
+  const wishbones = useMemo(() => buildWishbones(), []);
+
   return (
     <group>
-      {/* Floor and outer tub. */}
-      <mesh position={[0, 0.08, -0.34]}>
-        <boxGeometry args={[0.62, 0.05, 1.65]} />
-        <meshStandardMaterial color="#0b0e10" roughness={0.8} metalness={0.1} />
+      {/* Floor pan. */}
+      <mesh position={[0, 0.055, -0.25]}>
+        <boxGeometry args={[0.7, 0.03, 1.9]} />
+        <meshStandardMaterial color={CARBON_DARK} roughness={0.85} metalness={0.12} />
       </mesh>
 
-      {/* Carbon side walls, flared outward toward the top. */}
+      {/* Cockpit side walls: they define the aperture the driver looks through. */}
       {[-1, 1].map((side) => (
-        <group key={side} rotation-z={side * -0.075}>
-          <mesh position={[side * 0.285, 0.34, -0.2]}>
-            <boxGeometry args={[0.035, 0.47, 1.32]} />
-            <meshStandardMaterial color={CARBON} roughness={0.42} metalness={0.35} />
+        <group key={side}>
+          <mesh position={[side * 0.335, 0.22, 0.04]} rotation-z={side * -0.06}>
+            <boxGeometry args={[0.032, 0.33, 1.0]} />
+            <meshStandardMaterial color={CARBON} roughness={0.38} metalness={0.42} />
           </mesh>
-          {/* Top edge: white pinstripe over the yellow accent band. */}
-          <mesh position={[side * 0.301, 0.568, -0.2]}>
-            <boxGeometry args={[0.006, 0.007, 1.32]} />
-            <meshStandardMaterial color={TRIM_WHITE} roughness={0.4} metalness={0.2} />
+          {/* Livery: white pinstripe over a yellow band, as on the reference car. */}
+          <mesh position={[side * 0.352, 0.377, 0.04]} rotation-z={side * -0.06}>
+            <boxGeometry args={[0.006, 0.012, 1.0]} />
+            <meshStandardMaterial color={TRIM_WHITE} roughness={0.35} metalness={0.2} />
           </mesh>
-          <mesh position={[side * 0.299, 0.552, -0.2]}>
-            <boxGeometry args={[0.006, 0.018, 1.32]} />
-            <meshStandardMaterial color={TRIM_YELLOW} roughness={0.45} metalness={0.2} />
+          <mesh position={[side * 0.35, 0.357, 0.04]} rotation-z={side * -0.06}>
+            <boxGeometry args={[0.007, 0.03, 1.0]} />
+            <meshStandardMaterial color={TRIM_YELLOW} roughness={0.4} metalness={0.2} />
           </mesh>
-          {/* Lower chassis rail. */}
-          <mesh position={[side * 0.3, 0.16, -0.2]}>
-            <boxGeometry args={[0.03, 0.1, 1.32]} />
+          {/* Shoulder rail. */}
+          <mesh position={[side * 0.348, 0.368, 0.36]}>
+            <boxGeometry args={[0.05, 0.028, 0.3]} />
             <meshStandardMaterial color={CARBON_LIGHT} roughness={0.5} metalness={0.3} />
           </mesh>
         </group>
       ))}
 
-      {/* Front bulkhead: low enough that the nose and track are visible over
-          it, as on a real FSAE car where the driver sees the front wheels. */}
-      <mesh position={[0, 0.34, -0.88]}>
-        <boxGeometry args={[0.62, 0.38, 0.05]} />
-        <meshStandardMaterial color={CARBON} roughness={0.45} metalness={0.3} />
-      </mesh>
-      <mesh position={[0, 0.5, -0.86]}>
-        <boxGeometry args={[0.34, 0.08, 0.06]} />
-        <meshStandardMaterial color={CARBON_LIGHT} roughness={0.4} metalness={0.35} />
-      </mesh>
-
-      {/* Nose cone and front cover. */}
-      <mesh position={[0, 0.3, -1.34]} rotation-x={-Math.PI / 2}>
-        <cylinderGeometry args={[0.06, 0.24, 0.9, 16]} />
-        <meshStandardMaterial color={CARBON_LIGHT} roughness={0.4} metalness={0.3} />
-      </mesh>
-      <mesh position={[0, 0.44, -1.2]} rotation-x={0.04}>
-        <boxGeometry args={[0.36, 0.02, 0.66]} />
-        <meshStandardMaterial color={CARBON} roughness={0.35} metalness={0.4} />
-      </mesh>
-
-      {/* Seat, headrest and harness. */}
-      <mesh position={[0, 0.44, 0.31]} rotation-x={0.2}>
-        <boxGeometry args={[0.42, 0.55, 0.16]} />
-        <meshStandardMaterial color="#0c0f12" roughness={0.95} />
-      </mesh>
-      <mesh position={[0, 0.62, 0.42]}>
-        <boxGeometry args={[0.3, 0.18, 0.1]} />
-        <meshStandardMaterial color="#101417" roughness={0.9} />
-      </mesh>
+      {/* Sidepods between the cockpit and the front axle. Kept below the
+          driver's line of sight so the front tyres stay visible. */}
       {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.09, 0.52, 0.16]} rotation-x={0.5} rotation-z={side * 0.16}>
-          <boxGeometry args={[0.055, 0.4, 0.016]} />
-          <meshStandardMaterial color="#1a1f24" roughness={0.95} />
+        <mesh key={`sidepod-${side}`} position={[side * 0.265, 0.19, -0.62]}>
+          <boxGeometry args={[0.15, 0.28, 0.66]} />
+          <meshStandardMaterial color={CARBON} roughness={0.45} metalness={0.35} />
         </mesh>
       ))}
 
-      {/* Wing mirrors: FSAE cars run them on the cockpit sides, not a halo. */}
+      {/* Firewall / dashboard bulkhead ahead of the wheel. */}
+      <mesh position={[0, 0.2, -0.62]}>
+        <boxGeometry args={[0.62, 0.3, 0.03]} />
+        <meshStandardMaterial color={CARBON_DARK} roughness={0.6} metalness={0.2} />
+      </mesh>
+      <mesh position={[0, 0.36, -0.62]}>
+        <boxGeometry args={[0.34, 0.02, 0.16]} />
+        <meshStandardMaterial color={CARBON_LIGHT} roughness={0.45} metalness={0.35} />
+      </mesh>
+
+      {/* Nose cone: tapers away between the front wheels. */}
+      <mesh position={[0, 0.24, -1.16]} rotation-x={-Math.PI / 2}>
+        <cylinderGeometry args={[0.09, 0.22, 0.8, 20]} />
+        <meshStandardMaterial color={CARBON} roughness={0.35} metalness={0.45} />
+      </mesh>
+      {/* Nose top deck: the one part of the car the driver looks straight over,
+          so it is wide and high enough to read like the reference car. */}
+      <mesh position={[0, 0.475, -0.98]} rotation-x={-0.1}>
+        <boxGeometry args={[0.46, 0.05, 0.62]} />
+        <meshStandardMaterial color={CARBON} roughness={0.34} metalness={0.42} />
+      </mesh>
+      <mesh position={[0, 0.504, -0.99]} rotation-x={-0.1}>
+        <boxGeometry args={[0.17, 0.008, 0.4]} />
+        <meshStandardMaterial color="#e9ebe6" roughness={0.42} metalness={0.15} />
+      </mesh>
+      {/* Livery: white panel with red flashes running down the nose, as on the
+          reference car. Team colour, not data. */}
       {[-1, 1].map((side) => (
-        <group key={`mirror-${side}`} position={[side * 0.33, 0.71, -0.42]} rotation-y={side * 0.5}>
-          <mesh position={[0, -0.05, 0]} rotation-z={side * 0.16}>
-            <cylinderGeometry args={[0.006, 0.006, 0.1, 8]} />
-            <meshStandardMaterial color="#20262b" metalness={0.8} roughness={0.35} />
+        <mesh key={`stripe-${side}`} position={[side * 0.135, 0.506, -0.98]} rotation-x={-0.1}>
+          <boxGeometry args={[0.022, 0.008, 0.46]} />
+          <meshStandardMaterial color="#c8322f" roughness={0.45} metalness={0.1} />
+        </mesh>
+      ))}
+      {/* Front wing and end plates. */}
+      <mesh position={[0, 0.16, -1.44]}>
+        <boxGeometry args={[1.02, 0.03, 0.3]} />
+        <meshStandardMaterial color={CARBON} roughness={0.35} metalness={0.4} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh key={`endplate-${side}`} position={[side * 0.53, 0.2, -1.44]}>
+          <boxGeometry args={[0.014, 0.16, 0.34]} />
+          <meshStandardMaterial color={CARBON_LIGHT} roughness={0.4} metalness={0.35} />
+        </mesh>
+      ))}
+
+      {/* Seat, headrest, harness. */}
+      <mesh position={[0, 0.42, 0.36]} rotation-x={0.16}>
+        <boxGeometry args={[0.42, 0.6, 0.1]} />
+        <meshStandardMaterial color="#242a30" roughness={0.95} />
+      </mesh>
+      <mesh position={[0, 0.66, 0.42]}>
+        <boxGeometry args={[0.32, 0.16, 0.12]} />
+        <meshStandardMaterial color="#191d22" roughness={0.9} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh
+          key={`harness-${side}`}
+          position={[side * 0.1, 0.52, 0.2]}
+          rotation-x={0.42}
+          rotation-z={side * 0.12}
+        >
+          <boxGeometry args={[0.055, 0.44, 0.012]} />
+          <meshStandardMaterial color="#22272d" roughness={0.95} />
+        </mesh>
+      ))}
+
+      {/* Mirrors on the cockpit sides (no halo in FSAE). */}
+      {[-1, 1].map((side) => (
+        <group key={`mirror-${side}`} position={[side * 0.36, 0.66, -0.46]} rotation-y={side * 0.42}>
+          <mesh position={[0, -0.04, 0]} rotation-z={side * 0.14}>
+            <cylinderGeometry args={[0.006, 0.006, 0.09, 8]} />
+            <meshStandardMaterial color={DARK_METAL} metalness={0.8} roughness={0.35} />
           </mesh>
-          <mesh position={[0, 0.005, 0]}>
-            <boxGeometry args={[0.105, 0.062, 0.022]} />
-            <meshStandardMaterial color="#0f1418" roughness={0.5} metalness={0.4} />
+          <mesh position={[0, 0.012, 0]}>
+            <boxGeometry args={[0.085, 0.05, 0.02]} />
+            <meshStandardMaterial color="#12161a" roughness={0.5} metalness={0.4} />
           </mesh>
-          <mesh position={[0, 0.005, 0.0125]}>
-            <planeGeometry args={[0.095, 0.052]} />
-            <meshStandardMaterial color="#8299a8" metalness={1} roughness={0.03} />
+          <mesh position={[0, 0.012, 0.0115]}>
+            <planeGeometry args={[0.076, 0.04]} />
+            <meshStandardMaterial color="#93a4ae" metalness={1} roughness={0.04} />
           </mesh>
         </group>
       ))}
 
-      {/* Steering column with rose joint. */}
-      <mesh position={[0, 0.5, -0.53]} rotation-x={0.72}>
-        <cylinderGeometry args={[0.013, 0.013, 0.3, 10]} />
-        <meshStandardMaterial color="#585f66" metalness={0.9} roughness={0.3} />
+      {/* Steering column and its support. */}
+      <mesh position={[0, 0.6, -0.46]} rotation-x={1.16}>
+        <cylinderGeometry args={[0.012, 0.012, 0.28, 10]} />
+        <meshStandardMaterial color={METAL} metalness={0.9} roughness={0.25} />
       </mesh>
-      <mesh position={[0, 0.43, -0.66]}>
-        <sphereGeometry args={[0.024, 12, 10]} />
-        <meshStandardMaterial color="#6c757d" metalness={0.9} roughness={0.3} />
-      </mesh>
+
+      {/* Front suspension: double wishbones with pushrods, both sides. */}
+      {wishbones.map((arm, index) => (
+        <mesh key={index} position={arm.midpoint} quaternion={arm.quaternion}>
+          <cylinderGeometry args={[arm.radius, arm.radius, arm.length, 7]} />
+          <meshStandardMaterial color={DARK_METAL} metalness={0.85} roughness={0.32} />
+        </mesh>
+      ))}
+      {[-1, 1].map((side) => (
+        <group key={`rocker-${side}`} position={[side * 0.22, 0.44, -0.82]}>
+          <mesh rotation-z={side * 0.3}>
+            <boxGeometry args={[0.09, 0.028, 0.05]} />
+            <meshStandardMaterial color={METAL} metalness={0.85} roughness={0.3} />
+          </mesh>
+        </group>
+      ))}
+      {[-1, 1].map((side) => (
+        <group key={`damper-${side}`} position={[side * 0.3, 0.36, -0.83]} rotation={[0.42, 0, side * 0.5]}>
+          <mesh>
+            <cylinderGeometry args={[0.028, 0.028, 0.19, 12]} />
+            <meshStandardMaterial color="#c8a137" metalness={0.9} roughness={0.28} />
+          </mesh>
+          <mesh position={[0, 0.11, 0]}>
+            <cylinderGeometry args={[0.011, 0.011, 0.12, 10]} />
+            <meshStandardMaterial color={METAL} metalness={0.95} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
+});
+
+function buildWishbones() {
+  const build = (side: number) => {
+    const uprightX = side * (TRACK_HALF_M - 0.08);
+    const points: Array<[[number, number, number], [number, number, number], number]> = [
+      [[side * 0.2, 0.2, -0.7], [uprightX, 0.17, FRONT_AXLE_Z], 0.011],
+      [[side * 0.2, 0.38, -0.7], [uprightX, 0.34, FRONT_AXLE_Z], 0.01],
+      [[side * 0.2, 0.2, -0.9], [uprightX, 0.17, FRONT_AXLE_Z], 0.011],
+      [[side * 0.2, 0.38, -0.9], [uprightX, 0.34, FRONT_AXLE_Z], 0.01],
+      // Pushrod from the lower outboard joint up to the rocker.
+      [[uprightX - side * 0.03, 0.18, FRONT_AXLE_Z], [side * 0.23, 0.44, -0.82], 0.009],
+      // Track rod.
+      [[side * 0.21, 0.29, -0.78], [uprightX - side * 0.02, 0.29, FRONT_AXLE_Z + 0.06], 0.008],
+    ];
+    return points.map(([from, to, radius]) => {
+      const start = new THREE.Vector3(...from);
+      const end = new THREE.Vector3(...to);
+      const direction = end.clone().sub(start);
+      return {
+        midpoint: start.clone().add(end).multiplyScalar(0.5),
+        quaternion: new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          direction.clone().normalize(),
+        ),
+        length: direction.length(),
+        radius,
+      };
+    });
+  };
+  return [...build(-1), ...build(1)];
 }
 
-const WHEEL_RADIUS = 0.232;
-const WHEEL_X = 0.64;
-const WHEEL_Z = -1.08;
+interface FrontAxleProps {
+  frames: ReplayFrame[];
+  positionRef: React.MutableRefObject<number>;
+}
 
-/** Outboard front suspension and slicks, visible either side of the tub. */
-export function FrontAxle({ frame }: { frame: ReplayFrame }) {
+/**
+ * Front wheels. Speed is read from the replay position inside the frame loop, so
+ * the wheel keeps spinning at 60 FPS even though props only change at 10 Hz.
+ */
+export const FrontAxle = memo(function FrontAxle({ frames, positionRef }: FrontAxleProps) {
   const left = useRef<THREE.Group>(null);
   const right = useRef<THREE.Group>(null);
   const spin = useRef(0);
-  const lastTime = useRef<number | null>(null);
+  const last = useRef<number | null>(null);
 
   useFrame((state) => {
     const elapsed = state.clock.elapsedTime;
-    const delta = lastTime.current === null ? 0 : elapsed - lastTime.current;
-    lastTime.current = elapsed;
-    spin.current += ((frame.speedKmh / 3.6) / WHEEL_RADIUS) * delta;
+    const delta = last.current === null ? 0 : Math.min(0.05, elapsed - last.current);
+    last.current = elapsed;
+    const index = Math.max(0, Math.min(frames.length - 1, Math.round(positionRef.current)));
+    const speed = frames[index]?.speedKmh ?? 0;
+    spin.current += ((speed / 3.6) / WHEEL_RADIUS_M) * delta;
     if (left.current) left.current.rotation.x = -spin.current;
     if (right.current) right.current.rotation.x = -spin.current;
   });
 
-  const arms = useMemo(() => {
-    const build = (side: number) => {
-      const upright: [number, number, number] = [side * (WHEEL_X - 0.1), 0.24, WHEEL_Z];
-      return [
-        { from: [side * 0.24, 0.2, -0.82] as [number, number, number], to: [upright[0] - side * 0.04, 0.19, WHEEL_Z] as [number, number, number] },
-        { from: [side * 0.24, 0.36, -0.84] as [number, number, number], to: [upright[0] - side * 0.04, 0.33, WHEEL_Z] as [number, number, number] },
-        { from: [side * 0.24, 0.2, -0.82] as [number, number, number], to: [upright[0] - side * 0.04, 0.33, WHEEL_Z] as [number, number, number] },
-        { from: [side * 0.24, 0.36, -0.84] as [number, number, number], to: [upright[0] - side * 0.04, 0.19, WHEEL_Z] as [number, number, number] },
-        { from: [side * (WHEEL_X - 0.1), 0.26, WHEEL_Z] as [number, number, number], to: [side * 0.26, 0.5, -0.72] as [number, number, number] },
-        { from: [side * 0.24, 0.3, -0.9] as [number, number, number], to: [side * (WHEEL_X - 0.09), 0.27, WHEEL_Z + 0.02] as [number, number, number] },
-      ];
-    };
-    return [...build(-1), ...build(1)];
-  }, []);
-
   return (
     <group>
-      {arms.map((arm, index) => (
-        <SuspensionTube key={index} from={arm.from} to={arm.to} />
-      ))}
-
       {[-1, 1].map((side) => (
-        <group key={side} position={[side * WHEEL_X, WHEEL_RADIUS, WHEEL_Z]}>
+        <group key={side} position={[side * TRACK_HALF_M, WHEEL_RADIUS_M, FRONT_AXLE_Z]}>
+          {/* Upright. */}
           <mesh>
-            <boxGeometry args={[0.07, 0.19, 0.1]} />
-            <meshStandardMaterial color="#4a545c" metalness={0.85} roughness={0.3} />
+            <boxGeometry args={[0.06, 0.17, 0.09]} />
+            <meshStandardMaterial color={DARK_METAL} metalness={0.85} roughness={0.3} />
           </mesh>
           <group ref={side < 0 ? left : right}>
             <mesh rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[WHEEL_RADIUS, WHEEL_RADIUS, 0.21, 28]} />
-              <meshStandardMaterial color={RUBBER} roughness={0.95} metalness={0.02} />
+              <cylinderGeometry args={[WHEEL_RADIUS_M, WHEEL_RADIUS_M, WHEEL_WIDTH_M, 30]} />
+              <meshStandardMaterial color={RUBBER} roughness={0.92} metalness={0.03} />
             </mesh>
             <mesh rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.14, 0.14, 0.215, 20]} />
-              <meshStandardMaterial color="#2f373d" metalness={0.9} roughness={0.28} />
+              <cylinderGeometry args={[0.142, 0.142, WHEEL_WIDTH_M + 0.004, 22]} />
+              <meshStandardMaterial color="#3a4248" metalness={0.88} roughness={0.3} />
             </mesh>
-            {[0, 1, 2, 3, 4].map((spoke) => (
-              <mesh key={spoke} rotation-x={(spoke * Math.PI * 2) / 5}>
-                <boxGeometry args={[0.215, 0.024, 0.05]} />
-                <meshStandardMaterial color="#5b656e" metalness={0.85} roughness={0.3} />
+            {[0, 1, 2].map((spoke) => (
+              <mesh key={spoke} rotation-x={(spoke * Math.PI) / 3}>
+                <boxGeometry args={[WHEEL_WIDTH_M + 0.01, 0.03, 0.05]} />
+                <meshStandardMaterial color="#5c666d" metalness={0.85} roughness={0.32} />
               </mesh>
             ))}
+            <mesh rotation-z={Math.PI / 2} position={[0, 0, 0]}>
+              <cylinderGeometry args={[0.045, 0.045, WHEEL_WIDTH_M + 0.02, 12]} />
+              <meshStandardMaterial color={METAL} metalness={0.9} roughness={0.25} />
+            </mesh>
           </group>
         </group>
       ))}
     </group>
   );
-}
-
-function SuspensionTube({ from, to }: { from: [number, number, number]; to: [number, number, number] }) {
-  const transform = useMemo(() => {
-    const start = new THREE.Vector3(...from);
-    const end = new THREE.Vector3(...to);
-    const direction = end.clone().sub(start);
-    return {
-      midpoint: start.clone().add(end).multiplyScalar(0.5),
-      quaternion: new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0),
-        direction.clone().normalize(),
-      ),
-      length: direction.length(),
-    };
-  }, [from, to]);
-
-  return (
-    <mesh position={transform.midpoint} quaternion={transform.quaternion}>
-      <cylinderGeometry args={[0.009, 0.009, transform.length, 8]} />
-      <meshStandardMaterial color="#3f4850" metalness={0.85} roughness={0.35} />
-    </mesh>
-  );
-}
+});

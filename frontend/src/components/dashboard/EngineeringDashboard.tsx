@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { ReplayBundle, ReplayFrame } from "@shared/contracts";
-import type { ReplayClock } from "@/hooks/useReplayClock";
+import type { ReplayClockControls } from "@/hooks/useReplayClock";
 import { downsample } from "@/lib/series";
 import { ReplayControls } from "@/components/dashboard/ReplayControls";
 import { SessionStrip } from "@/components/dashboard/SessionStrip";
@@ -14,22 +14,31 @@ import { LiftTimeline } from "@/components/dashboard/LiftTimeline";
 
 interface EngineeringDashboardProps {
   bundle: ReplayBundle;
-  clock: ReplayClock;
+  controls: ReplayClockControls;
   frame: ReplayFrame;
+  dashboardIndex: number;
+  frameCount: number;
 }
 
 /**
  * Pit-wall surface. Reading order mirrors the story: what happened at stint
  * level, why the last cue fired, what the energy books look like, then the
  * channels and the lap ledger.
+ *
+ * Memoised on purpose: the cockpit needs a re-render per telemetry packet, this
+ * side does not. Its props only change on the coarse dashboard tick, so the
+ * charts and the map stay out of the render loop that draws the car.
  */
-export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashboardProps) {
+export const EngineeringDashboard = memo(function EngineeringDashboard({
+  bundle,
+  controls,
+  frame,
+  dashboardIndex,
+  frameCount,
+}: EngineeringDashboardProps) {
   const chartData = useMemo(() => downsample(bundle.frames, 900), [bundle.frames]);
 
   return (
-    // Each section is a fixed-height block inside a scrolling column. Without
-    // shrink-0 the flex algorithm crushes the transport bar to a sliver as soon
-    // as the charts overflow the viewport.
     <div className="flex min-h-0 flex-col gap-3 [&>*]:shrink-0 lg:overflow-y-auto lg:pb-1 lg:pr-1">
       <div className="flex items-baseline gap-3">
         <span className="eyebrow">Engineering dashboard</span>
@@ -39,8 +48,9 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
       </div>
 
       <ReplayControls
-        clock={clock}
-        frameCount={bundle.frames.length}
+        controls={controls}
+        index={dashboardIndex}
+        frameCount={frameCount}
         totalDurationS={bundle.summary.durationS}
         frameTimeS={frame.timeS}
       />
@@ -69,4 +79,4 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
       </div>
     </div>
   );
-}
+});

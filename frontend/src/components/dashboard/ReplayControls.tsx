@@ -1,10 +1,11 @@
-import type { ReplayClock } from "@/hooks/useReplayClock";
+import type { ReplayClockControls } from "@/hooks/useReplayClock";
 import { formatClock } from "@/lib/format";
 import { PauseIcon, PlayIcon, ResetIcon, StepBackIcon, StepForwardIcon } from "@/components/primitives/Icons";
 import { Panel } from "@/components/primitives/Panel";
 
 interface ReplayControlsProps {
-  clock: ReplayClock;
+  controls: ReplayClockControls;
+  index: number;
   frameCount: number;
   totalDurationS: number;
   frameTimeS: number;
@@ -12,20 +13,26 @@ interface ReplayControlsProps {
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 
-export function ReplayControls({ clock, frameCount, totalDurationS, frameTimeS }: ReplayControlsProps) {
+export function ReplayControls({
+  controls,
+  index,
+  frameCount,
+  totalDurationS,
+  frameTimeS,
+}: ReplayControlsProps) {
   return (
     <Panel dense>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-        <ControlButton label={clock.playing ? "Pause" : "Play"} onClick={clock.toggle}>
-          {clock.playing ? <PauseIcon /> : <PlayIcon />}
+        <ControlButton label={controls.playing ? "Pause" : "Play"} onClick={controls.toggle}>
+          {controls.playing ? <PauseIcon /> : <PlayIcon />}
         </ControlButton>
-        <ControlButton label="Step back" onClick={() => clock.step(-1)}>
+        <ControlButton label="Step back" onClick={() => controls.step(-1)}>
           <StepBackIcon />
         </ControlButton>
-        <ControlButton label="Step forward" onClick={() => clock.step(1)}>
+        <ControlButton label="Step forward" onClick={() => controls.step(1)}>
           <StepForwardIcon />
         </ControlButton>
-        <ControlButton label="Reset" onClick={clock.reset}>
+        <ControlButton label="Reset" onClick={controls.reset}>
           <ResetIcon />
         </ControlButton>
 
@@ -36,8 +43,8 @@ export function ReplayControls({ clock, frameCount, totalDurationS, frameTimeS }
             type="range"
             min={0}
             max={Math.max(0, frameCount - 1)}
-            value={clock.index}
-            onChange={(event) => clock.seek(Number(event.target.value))}
+            value={index}
+            onChange={(event) => controls.seek(Number(event.target.value))}
             aria-label="Timeline"
             className="w-full"
           />
@@ -51,8 +58,8 @@ export function ReplayControls({ clock, frameCount, totalDurationS, frameTimeS }
         <label className="ml-1 flex items-center gap-1.5">
           <span className="eyebrow">Speed</span>
           <select
-            value={clock.speed}
-            onChange={(event) => clock.setSpeed(Number(event.target.value))}
+            value={controls.speed}
+            onChange={(event) => controls.setSpeed(Number(event.target.value))}
             className="border border-line bg-panel px-1.5 py-1 text-[11px] text-ink outline-none"
             aria-label="Playback speed"
           >

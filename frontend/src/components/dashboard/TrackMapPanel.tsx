@@ -18,6 +18,10 @@ interface Geometry {
   zones: { path: string; startM: number }[];
   project: (point: TrackPoint) => { x: number; y: number };
   pathBetween: (startM: number, endM: number) => string;
+  /** Interpolated map position at a lap distance, in svg units. */
+  pointAt: (distanceM: number) => { x: number; y: number };
+  /** Map heading in degrees at a lap distance. */
+  headingAt: (distanceM: number) => number;
 }
 
 function buildGeometry(track: TrackMap): Geometry {
@@ -68,6 +72,42 @@ function buildGeometry(track: TrackMap): Geometry {
     return spans.join(" ");
   };
 
+  // The car marker is interpolated between survey points: rounding to the
+  // nearest metre makes it jump, and a spring makes it lag. Straight lerp is
+  // both smooth and exactly where the simulator says the car is.
+  const pointAt = (distanceM: number) => {
+    const points = track.points;
+    if (points.length === 0) return { x: 0, y: 0 };
+    const wrapped = ((distanceM % length) + length) % length;
+    let lower = 0;
+    let upper = points.length - 1;
+    for (let index = 0; index < points.length; index += 1) {
+      if (points[index].distanceM <= wrapped) lower = index;
+      else {
+        upper = index;
+        break;
+      }
+    }
+    const a = points[lower];
+    const b = points[upper];
+    let span = b.distanceM - a.distanceM;
+    if (span <= 0) span += length;
+    let progress = wrapped - a.distanceM;
+    if (progress < 0) progress += length;
+    const t = span > 0 ? Math.min(1, Math.max(0, progress / span)) : 0;
+    return project({
+      xM: a.xM + (b.xM - a.xM) * t,
+      zM: a.zM + (b.zM - a.zM) * t,
+      distanceM: wrapped,
+    } as TrackPoint);
+  };
+
+  const headingAt = (distanceM: number) => {
+    const here = pointAt(distanceM);
+    const ahead = pointAt(distanceM + 6);
+    return (Math.atan2(ahead.x - here.x, -(ahead.y - here.y)) * 180) / Math.PI;
+  };
+
   return {
     path: toPath(track.points, true),
     zones: track.zones.map((zone) => ({
@@ -81,6 +121,8 @@ function buildGeometry(track: TrackMap): Geometry {
     })),
     project,
     pathBetween,
+    pointAt,
+    headingAt,
   };
 }
 
@@ -92,8 +134,7 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
   const geometry = useMemo(() => buildGeometry(track), [track]);
   const windows = useMemo(() => buildLiftWindows(frames), [frames]);
 
-  const carPoint = track.points[Math.min(track.points.length - 1, Math.max(0, Math.round(frame.lapDistanceM)))];
-  const car = carPoint ? geometry.project(carPoint) : { x: 0, y: 0 };
+  const car = geometry.pointAt(frame.lapDistanceM);
 
   const cueColor =
     frame.driverCue === "RED"
@@ -102,13 +143,7 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
         ? "var(--color-caution)"
         : "var(--color-accent)";
 
-  const n = track.points.length;
-  const pointIndex = Math.min(n - 1, Math.max(0, Math.round(frame.lapDistanceM)));
-  const aheadPoint = track.points[(pointIndex + 4) % n] ?? carPoint;
-  const headingDeg =
-    carPoint && aheadPoint
-      ? (Math.atan2(aheadPoint.xM - carPoint.xM, -(aheadPoint.zM - carPoint.zM)) * 180) / Math.PI
-      : 0;
+  const headingDeg = geometry.headingAt(frame.lapDistanceM);
   const progressPct = track.lengthM > 0 ? (frame.lapDistanceM / track.lengthM) * 100 : 0;
   const currentCorner = track.corners.find(
     (corner) => frame.lapDistanceM >= corner.startM && frame.lapDistanceM <= corner.endM,
@@ -211,10 +246,7 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
             />
           )}
 
-          <motion.g
-            animate={{ x: car.x, y: car.y }}
-            transition={{ type: "spring", stiffness: 160, damping: 26, mass: 0.5 }}
-          >
+          <g transform={`translate(${car.x.toFixed(2)} ${car.y.toFixed(2)})`}>
             <circle r={10} fill={cueColor} opacity={0.14} />
             {/* Heading arrow: shows which way the car is pointing, not just where it is. */}
             <g transform={`rotate(${headingDeg})`}>
@@ -226,7 +258,7 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
               animate={{ opacity: frame.liftCue ? [0.55, 1, 0.55] : 1 }}
               transition={{ duration: frame.pulsePeriodS || 0.7, repeat: Infinity }}
             />
-          </motion.g>
+          </g>
 
           {track.points[0] && (
             <circle

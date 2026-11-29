@@ -15,7 +15,26 @@ values will not match the official files.
 
 **To evaluate against the official data**, drop the organiser CSVs into this
 directory using the same file names. No code change is needed; the backend
-discovers files at startup.
+discovers files at startup and `test.py` scores them automatically:
+
+```bash
+python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
+MIN_MEAN_SCORE=60.47 python scripts/check_score.py results.json
+```
+
+How to tell whether the organiser files are in place: the official `track.csv`
+carries `lap_distance_m`, has ~1 m row spacing over a 993.85 m lap and defines 15
+braking zones. The synthetic file here has `distance_m` and 6 zones, so the
+harness will refuse it and CI's `score` job skips itself with a warning.
+
+## What the harness needs
+
+`test.py` (committed unmodified at the repository root) needs exactly these
+files in one directory: the five `BC_Hacks_*.csv` stints, `track.csv`, and — for
+full credit — `BC_Hacks_hidden_judging_stress_test.csv` when the organisers
+supply it. It reconciles each stint to 22 laps, runs the unmodified baseline and
+our strategy through the same proxy plant, and scores pace 45 / energy 25 /
+ergonomics 15 = 85, with hard gates at 2 % SoC, 392 V and 75 kW.
 
 ## Files
 

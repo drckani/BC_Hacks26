@@ -159,21 +159,26 @@ decision panel. Full rationale and tuning table: [docs/strategy.md](docs/strateg
 straight to `StrategyEngine`. There is no duplicated logic, so the judges run the
 same controller the cockpit shows.
 
-The organiser harness (`test.py`) is supplied separately by BC Hacks. Place it at
-the repository root next to `team_submission.py` and run:
+The organiser harness is committed unmodified as `test.py` at the repository root.
+It is the source of truth for scoring; do not edit it. Run it against the
+official data exactly as the judges do:
 
 ```bash
-python test.py --strategy team_submission.py --data-dir datasets
+python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
+MIN_MEAN_SCORE=60.47 python scripts/check_score.py results.json   # exit 1 below the floor
 ```
 
-The strategy executes in well under 1 ms per call (tested in
-`strategy/tests/test_strategy_behaviour.py`), against a 100 ms budget.
+`scripts/check_score.py` only reads the JSON the harness writes and turns it into
+an exit status, so the same gate runs locally and in CI. The strategy executes in
+well under 1 ms per call (tested in `strategy/tests/test_strategy_behaviour.py`),
+against a 100 ms budget.
 
 ## Datasets
 
 `datasets/` is where the organiser files belong: the five stints, `track.csv`,
-the three HID laps and `hid_judging_single_lap.csv`. The scoring harness
-(`test.py`) is distributed separately and is not part of this repository.
+the three HID laps and `hid_judging_single_lap.csv`. Scoring needs the organiser
+`track.csv` specifically — it is detected by its `lap_distance_m` column, and the
+synthetic development file does not have one, so `test.py` cannot score against it.
 
 `scripts/generate_datasets.py` produces a deterministic synthetic set with the
 same column contract for local development. It writes to `datasets_synthetic/`
@@ -188,8 +193,12 @@ PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 40 tests
 cd frontend && npm run build                              # typecheck + bundle
 ```
 
-GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`),
-including a check that regenerating the reference datasets produces no diff.
+GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`).
+The `score` job runs `test.py` and fails when any scenario trips a hard gate (SoC
+< 2 %, min voltage < 392 V, DC power > 75 kW) or when the weighted mean falls
+below `MIN_MEAN_SCORE` (currently 60.47). The job is skipped with a CI warning
+when `datasets/` still holds the synthetic development files, because the harness
+cannot load them.
 
 ## Documentation
 

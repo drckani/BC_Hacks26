@@ -29,7 +29,12 @@ export function CockpitView({ bundle, clock, frame }: CockpitViewProps) {
   // Strategy delta after each corner, computed server-side from the energy
   // spent across that corner versus the allowance for it.
   const corner =
-    frame.cornerIndex >= 0 && frame.cornerDistanceM <= CORNER_WINDOW_M ? frame : null;
+    Number.isFinite(frame.cornerDeltaKwh) &&
+    Number.isFinite(frame.cornerCompliancePct) &&
+    frame.cornerIndex >= 0 &&
+    frame.cornerDistanceM <= CORNER_WINDOW_M
+      ? frame
+      : null;
   const cornerSaved = corner ? corner.cornerDeltaKwh < -0.002 : false;
   const cornerLost = corner ? corner.cornerDeltaKwh > 0.002 : false;
 

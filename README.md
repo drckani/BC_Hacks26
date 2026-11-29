@@ -79,6 +79,23 @@ cd frontend && npm ci && npm run dev
 `npm run dev` and `npm run build` now run `scripts/ensure-deps.mjs` first and
 print this exact instruction instead of a transform traceback.
 
+### If the cockpit says the replay format is stale
+
+The API and the cockpit must be running the same commit. A backend left running
+from before a pull serves a replay without the newer fields, and the UI used to
+fail with `Cannot read properties of undefined (reading 'toFixed')`.
+
+Restart the backend so it rebuilds replays with the current strategy engine:
+
+```bash
+# stop the running uvicorn (Ctrl-C), then
+make api
+```
+
+The cockpit now checks the replay contract on load and names the missing fields
+instead of crashing. `make api` runs uvicorn with `--reload`, so later pull and
+Python edits are picked up automatically.
+
 Open <http://localhost:3000>. The Vite dev server proxies `/api` to port 8000.
 `make api`, `make web`, `make data`, `make test` wrap the same commands.
 

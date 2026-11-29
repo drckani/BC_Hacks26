@@ -88,7 +88,15 @@ function World({
  * follows longitudinal acceleration, and both are damped so braking and
  * cornering read as a body moving on its suspension rather than a camera snap.
  */
-function DriverEye({ frames, positionRef }: { frames: ReplayFrame[]; positionRef: React.MutableRefObject<number> }) {
+function DriverEye({
+  frames,
+  positionRef,
+  path,
+}: {
+  frames: ReplayFrame[];
+  positionRef: React.MutableRefObject<number>;
+  path: TrackPath;
+}) {
   const camera = useThree((state) => state.camera);
   const eased = useRef({ pitch: -0.05, roll: 0, yaw: 0 });
 
@@ -98,8 +106,13 @@ function DriverEye({ frames, positionRef }: { frames: ReplayFrame[]; positionRef
     const blend = position - base;
     const current = frames[base];
     const next = frames[Math.min(frames.length - 1, base + 1)] ?? current;
+    const distance = current.lapDistanceM + Math.max(0, next.lapDistanceM - current.lapDistanceM) * blend;
 
-    const gLat = current.gLat + (next.gLat - current.gLat) * blend;
+    // The recorded lateral g is a magnitude: every corner on this track has an
+    // unsigned curvature. The sign comes from the rendered geometry, which is
+    // also what decides whether the horizon leans left or right.
+    const direction = path.available ? Math.sign(path.poseAt(distance).curvature) : 0;
+    const gLat = (current.gLat + (next.gLat - current.gLat) * blend) * direction;
     const gLong = current.gLong + (next.gLong - current.gLong) * blend;
     const speed = current.speedKmh;
     const braking = current.brakePct > 4 ? 1 : 0;
@@ -145,6 +158,16 @@ export function CockpitScene({ frames, positionRef, track, frame, lapLabel }: Co
   const path = useMemo(() => new TrackPath(track.points), [track.points]);
   const hasTrack = path.available;
 
+  // Signed curvature for the steering wheel: direction from the road geometry
+  // (looked up 6 m ahead, as a driver turns in before the apex), magnitude from
+  // the recorded lateral acceleration so the angle matches corner severity.
+  const signedCurvature = useMemo(() => {
+    if (!hasTrack) return 0;
+    const direction = Math.sign(path.poseAt(frame.lapDistanceM + 6).curvature);
+    const speed = Math.max(frame.speedKmh / 3.6, 2);
+    return (direction * Math.abs(frame.gLat * 9.81)) / (speed * speed);
+  }, [hasTrack, path, frame.lapDistanceM, frame.gLat, frame.speedKmh]);
+
   return (
     <Canvas
       dpr={[1, 1.75]}
@@ -168,8 +191,8 @@ export function CockpitScene({ frames, positionRef, track, frame, lapLabel }: Co
         <World frames={frames} positionRef={positionRef} path={path} track={track} />
       )}
       <Car frame={frame} />
-      <SteeringWheel frame={frame} lapLabel={lapLabel} />
-      <DriverEye frames={frames} positionRef={positionRef} />
+      <SteeringWheel frame={frame} lapLabel={lapLabel} curvature={signedCurvature} />
+      <DriverEye frames={frames} positionRef={positionRef} path={path} />
     </Canvas>
   );
 }

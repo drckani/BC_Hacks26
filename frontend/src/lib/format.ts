@@ -13,8 +13,16 @@ export function formatLap(seconds: number): string {
 }
 
 export function formatSigned(value: number, digits = 1, unit = ""): string {
+  // A missing field must render as missing, not crash the display or become a
+  // fake zero. The API contract check catches whole-payload mismatches; this
+  // guard keeps one absent number from blanking the cockpit.
+  if (!Number.isFinite(value)) return "—";
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(digits)}${unit}`;
+}
+
+export function formatValue(value: number, digits = 1, unit = ""): string {
+  return Number.isFinite(value) ? `${value.toFixed(digits)}${unit}` : "—";
 }
 
 export function formatNumber(value: number, digits = 1): string {
@@ -28,7 +36,7 @@ export function formatDistance(meters: number): string {
 }
 
 export function formatPercent(value: number, digits = 1): string {
-  return `${value.toFixed(digits)}%`;
+  return Number.isFinite(value) ? `${value.toFixed(digits)}%` : "—";
 }
 
 export function clamp(value: number, low: number, high: number): number {

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { EnergyBudget, ReplayFrame, StrategyDescriptor } from "@shared/contracts";
 import { Panel } from "@/components/primitives/Panel";
 import { buildDecisionStages, type Tone } from "@/lib/energy";
-import { formatPercent } from "@/lib/format";
+import { formatPercent, formatValue } from "@/lib/format";
 
 interface DecisionEnginePanelProps {
   frame: ReplayFrame;
@@ -124,22 +124,22 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
         <div className="grid grid-cols-2 gap-x-3 gap-y-2">
           <Figure
             label="Expected recovery"
-            value={`${frame.expectedRecoveryKwh.toFixed(3)} kWh`}
+            value={formatValue(frame.expectedRecoveryKwh, 3, " kWh")}
             tone={frame.expectedRecoveryKwh > 0 ? "text-accent" : "text-ink-faint"}
           />
           <Figure
             label="Expected time loss"
-            value={`${frame.expectedTimeLossS.toFixed(2)} s`}
+            value={formatValue(frame.expectedTimeLossS, 2, " s")}
             tone={frame.expectedTimeLossS > 0 ? "text-caution" : "text-ink-faint"}
           />
           <Figure
             label="Learned lift offset"
-            value={`${frame.learnedBiasM >= 0 ? "+" : ""}${frame.learnedBiasM.toFixed(0)} m`}
+            value={formatValue(frame.learnedBiasM, 0, " m")}
             tone={Math.abs(frame.learnedBiasM) >= 1 ? "text-data" : "text-ink-faint"}
           />
           <Figure
             label="This lap vs plan"
-            value={`${frame.lapDeltaKwh >= 0 ? "+" : ""}${frame.lapDeltaKwh.toFixed(3)} kWh`}
+            value={formatValue(frame.lapDeltaKwh, 3, " kWh")}
             tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"}
           />
           <div className="col-span-2 border-t border-line/70 pt-1.5">

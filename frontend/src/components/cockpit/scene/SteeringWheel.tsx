@@ -34,7 +34,16 @@ const ROTARY_COLORS = ["#e05252", "#e0a64a", "#e8e05a", "#5ecb6a", "#4fb6d8", "#
  * The display replaced the team logo because a driver cannot read paragraphs at
  * 90 km/h, and a chassis-mounted screen would sit in their sight line.
  */
-export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabel: string }) {
+export function SteeringWheel({
+  frame,
+  lapLabel,
+  curvature,
+}: {
+  frame: ReplayFrame;
+  lapLabel: string;
+  /** Signed path curvature (1/m), positive = left. */
+  curvature: number;
+}) {
   const wheel = useRef<THREE.Group>(null);
   const lamp = useRef<THREE.MeshStandardMaterial>(null);
   const cueColor = useRef(new THREE.Color(CUE_COLORS[frame.driverCue]));
@@ -73,14 +82,16 @@ export function SteeringWheel({ frame, lapLabel }: { frame: ReplayFrame; lapLabe
     }
 
     if (wheel.current) {
-      // Sign convention: the track's lateral acceleration is positive to the
-      // left, and a left turn needs a negative rotation about the wheel axis
-      // seen from the driver. The previous build had this inverted, so the rim
-      // counter-steered against the car.
       const speed = Math.max(frame.speedKmh / 3.6, 1.5);
-      const curvature = (frame.gLat * 9.81) / (speed * speed);
+      // `curvature` is signed, taken from the same polyline that draws the road,
+      // so left/right can never disagree with what the driver sees. The CSV's
+      // `curvature_inv_m` is unsigned, which is why the old build could only
+      // ever turn the rim one way.
+      //
+      // Positive curvature = left-hand bend, and a positive rotation about the
+      // wheel's +Z axis is counter-clockwise from the driver, i.e. left.
       const targetAngle = clamp(
-        -Math.atan(WHEELBASE_M * curvature) * STEER_RATIO,
+        Math.atan(WHEELBASE_M * curvature) * STEER_RATIO,
         -MAX_STEER_RAD,
         MAX_STEER_RAD,
       );

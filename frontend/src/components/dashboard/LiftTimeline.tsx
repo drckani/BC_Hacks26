@@ -28,7 +28,7 @@ export function LiftTimeline({ laps, activeLap }: LiftTimelineProps) {
   const totals = useMemo(() => {
     const counts: Record<string, number> = { ON_PLAN: 0, EARLY: 0, LATE: 0, MISSED: 0 };
     for (const lap of laps) {
-      for (const event of lap.liftTimeline) counts[event.kind] += 1;
+      for (const event of lap.liftTimeline ?? []) counts[event.kind] += 1;
     }
     return counts;
   }, [laps]);

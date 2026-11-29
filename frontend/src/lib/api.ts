@@ -29,4 +29,56 @@ export const fetchStrategy = (signal?: AbortSignal) =>
   getJson<StrategyDescriptor>("/api/v1/strategy", signal);
 
 export const fetchReplay = (sessionId: string, signal?: AbortSignal) =>
-  getJson<ReplayBundle>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/replay`, signal);
+  getJson<ReplayBundle>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/replay`, signal).then(
+    (bundle) => {
+      assertReplayContract(bundle);
+      return bundle;
+    },
+  );
+
+/**
+ * Fields the current UI reads without a fallback.
+ *
+ * A backend left running from an older commit serves a replay that is valid
+ * JSON but missing these, which used to surface as `undefined.toFixed` and a
+ * blank screen. Failing here names the real problem instead.
+ */
+const REQUIRED_FRAME_FIELDS = [
+  "lapsRemaining",
+  "cornerIndex",
+  "cornerDeltaKwh",
+  "cornerCompliancePct",
+  "cornerDistanceM",
+  "confidenceReason",
+  "lapDeltaKwh",
+  "expectedRecoveryKwh",
+  "expectedTimeLossS",
+  "learnedBiasM",
+  "brakeCue",
+  "finishVerdict",
+  "explainCause",
+  "explainAction",
+  "energyPerLapKwh",
+  "learningStatus",
+] as const;
+
+export function assertReplayContract(bundle: ReplayBundle): void {
+  const frame = bundle?.frames?.[0];
+  if (!frame) {
+    throw new Error("The strategy API returned a replay with no frames.");
+  }
+  const missing = REQUIRED_FRAME_FIELDS.filter(
+    (field) => (frame as unknown as Record<string, unknown>)[field] === undefined,
+  );
+  const firstLap = bundle.laps?.[0] as unknown as Record<string, unknown> | undefined;
+  if (firstLap && firstLap.liftTimeline === undefined) {
+    missing.push("liftTimeline" as (typeof REQUIRED_FRAME_FIELDS)[number]);
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `The strategy API is serving an older replay format (missing ${missing.join(
+        ", ",
+      )}). Restart the backend so it matches this frontend — stop uvicorn and run \`make api\` — then retry.`,
+    );
+  }
+}

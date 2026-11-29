@@ -116,31 +116,40 @@ Now:
 | `brake_pct > 0.5` | off on the same tick |
 | `braking_zone == 1` | off on the same tick |
 | `0 < corner_radius_m < 40` | off on the same tick |
-| below the hold speed (60 km/h healthy, 30 km/h critical) | off on the same tick |
+| below the 30 km/h floor | off on the same tick |
+| within 12 m of the zone (brake handover) | off on the same tick, the red lamp takes over |
 | outside the 10-85 m approach window | off (dwell applies) |
 | noisy packet (`status: fault`) | off, and the health line names the field |
 
-On a stint that needs to save, the cue exists at every braking approach, with
-the lift point scaled by how hard the stop is and how much energy is left. It is
-latched when an approach begins, given once per approach, and never re-lit within
-a second of the previous one: that is what stops the bar reading as a strobe. On
-a nominal lap it is only issued where the 90 km/h arming floor is met, which on
-the supplied traces means the short 14 m marker is suppressed entirely.
+Every braking approach gets a lift, on a saving stint and on a nominal one. The
+lift point is at least 22 m before the zone and is scaled by how hard the stop is
+and how much energy is left. It is latched when an approach begins, given once
+per approach, and never re-lit within a second of the previous one: that is what
+stops the bar reading as a strobe. It opens at the 30 km/h absolute floor, which
+is the speed the supplied nominal laps actually drive at in their approaches
+(52-88 km/h), so the cue is no longer suppressed on a lap with nothing to save.
+At 12 m the purple lamp hands over to the red brake call, so the driver is never
+shown both at once.
+
+The sequence reaches the wheel: the engine publishes `drivePhase`
+(`PUSH`/`LIFT`/`BRAKE`/`CORNER`), `driverLift`, `liftLeadM` and
+`distToLiftPointM` in every replay frame, so the MODE cell reads LIFT before
+BRAKE and the TO LIFT cell counts down to the lift point instead of showing `--`.
 
 Measured across all three HID files (`scripts/hid_replay_check.py`):
 
-| file | cue samples | runs | transitions | on brakes | in <40 m corners |
-| --- | --- | --- | --- | --- | --- |
-| hid_test_1_nominal_push | 0 | 0 | 0 | 0 | 0 |
-| hid_test_2_low_soc_sag | 64-65 | 24-25 | 48-50 | 0 | 0 |
-| hid_test_3_noisy_chatter | 0 | 0 | 0 | 0 | 0 |
+| file | cue samples | runs | transitions | on brakes | in <40 m corners | <30 km/h |
+| --- | --- | --- | --- | --- | --- | --- |
+| hid_test_1_nominal_push | 38 | 27 | 54 | 0 | 0 | 0 |
+| hid_test_2_low_soc_sag | 52-60 | 26 | 52 | 0 | 0 | 0 |
+| hid_test_3_noisy_chatter | 38 | 27 | 54 | 0 | 0 | 0 |
 
-Every saving cue is two transitions, i.e. one cue per braking approach and no
+Every cue is two transitions, i.e. one cue per braking approach and no
 re-lighting; `hid_test_2` was 74 transitions in 37 blips before the latching
-change. The nominal-push and noisy laps now show no cue because their 14 m marker
-is at 61-77 km/h, below the 90 km/h arming floor. Enforcing the floor is the
-honest outcome; [judging-readiness.md](judging-readiness.md) records that this
-trades away the per-zone cue on a lap with nothing to save.
+change. The two laps that used to show nothing now cue in every braking approach
+with a straight approach (zones flagged inside a <40 m corner stay silent, as
+the same rule requires), and the open-loop gate is clean on all three files:
+zero samples on the brakes, in a tight corner, or below the absolute floor.
 
 ### Replay judging
 

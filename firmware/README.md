@@ -5,6 +5,12 @@ tells the driver where to come off the throttle before a braking zone, warns
 when the pack is critical, and goes dark the moment the wheel is turned in or the
 brakes are applied.
 
+The host now issues a lift before **every** braking approach — it opens at the
+latched lift point (22 m minimum) and hands over to `BRAKE` 12 m out, so the
+sequence on the bar is always push → lift → brake. The sketch already renders
+`OFF` for `BRAKE` and for the corner phase, so no firmware change was needed for
+that policy.
+
 **Status: source sketch, never compiled or flashed.** There is no board, LED bar
 or Arduino toolchain in this environment, and no host bridge is shipped any
 more. This directory is therefore kept out of the demo: nothing in the running

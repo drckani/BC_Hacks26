@@ -9,6 +9,22 @@ competition module is deliberately just one consumer of the platform. The
 strategy engine has no dependency on the web stack, the UI has no strategy logic
 in it, and every stage of the control pipeline is a replaceable object.
 
+## Submission status
+
+- **Interface**: `team_submission.py` exposes `step(telemetry, track)` and returns
+  `{"lift_cue": 0|1}` plus `status` / `fault_reason`; no network or filesystem
+  access, ~0.7 ms per call.
+- **Hard gates**: 5/5 public scenarios pass SoC ≥ 2 %, 392 V and 75 kW, at pack
+  resistance ×1.00 and ×1.25 (worst min pack 413.6 V / 394.4 V).
+- **Harness score**: **60.62 / 85** weighted (CI floor 60.1). The lift is now
+  issued before **every** braking approach, which costs the organiser's
+  anti-chatter term by design; the previous 68.76 came from laps that issued no
+  cue at all.
+- **HID cue gate**: 27 lifts per lap on the nominal-push and noisy laps, 0 on the
+  brakes, 0 in sub-40 m corners, 0 below 30 km/h, one cue per approach.
+- **Unvalidated**: the private judging assets, the ESP32 sketch (never compiled
+  or flashed) and the CI workflow itself (not observed running from here).
+
 ```
 ┌──────────────────────────── engine (Python, dependency-free) ───────────────────────────┐
 │ telemetry → TelemetryFilter → EnergyPredictor → EnergyBudgetManager → EnergyGovernor     │
@@ -100,7 +116,7 @@ current API with `--reload`.
 
 Every replay now carries a `replaySchema` number. The cockpit compares it with
 the version it was built against and says so precisely (`this cockpit speaks
-replay schema 2, but … returned no schema marker`), including which origin
+replay schema 3, but … returned no schema marker`), including which origin
 answered, so a stray `VITE_API_BASE` in `frontend/.env.local` is visible too.
 
 Open <http://localhost:3000>. The Vite dev server proxies `/api` to port 8000.
@@ -147,9 +163,12 @@ replace. It answers one question at 10 Hz: *should the driver lift now?*
 3. **Budget** — cumulative energy allowance normalised by distance. The stint is
    planned to finish at 13 % SoC: one voltage-driven policy target, shared by
    the budget, the predictor prior, the voltage forecast and the API descriptor.
-4. **Plan** — save-mode is latched with hysteresis; a cue is issued only inside a
-   10–85 m braking-zone approach, only above the arming speed (90 km/h nominal,
-   40 km/h while saving), and never under braking or in tight corners.
+4. **Plan** — save-mode is latched with hysteresis, and **every** braking
+   approach gets one lift point (22 m minimum before the zone), sized by the
+   energy still to find. The cue opens inside the judged 10–85 m window, arms at
+   the rubric's 30 km/h floor (40 km/h while saving, 45 km/h critical), hands
+   over to the brake lamp 12 m out, and never fires under braking or in tight
+   corners. The driver always sees push → lift → brake.
 5. **Present** — the cue maps to green / purple / red with urgency expressed as
    breathing amplitude, never as flicker.
 
@@ -171,7 +190,7 @@ public reference data in `datasets/` exactly as the judges do:
 
 ```bash
 python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
-MIN_MEAN_SCORE=64.5 python scripts/check_score.py results.json  # exit 1 below the floor
+MIN_MEAN_SCORE=60.1 python scripts/check_score.py results.json  # exit 1 below the floor
 ```
 
 ### Measured result on the public reference datasets
@@ -183,41 +202,50 @@ reference result, not an independently authenticated official score:
 
 | Scenario | Baseline | Now | Delta | End SoC | Min V | Chatter |
 |---|---:|---:|---:|---:|---:|---:|
-| ds1_unmanaged | 33.67 | **50.65** | +16.98 | 17.1 % | 427 V | 249 -> 236 |
-| ds2_lift_coast | 78.00 | **77.42** | -0.58 | 29.8 % | 438 V | 0 -> 14 |
-| ds3_hard_push | 60.79 | **72.67** | +11.88 | 33.4 % | 452 V | 108 -> 123 |
-| ds4_noisy_ir | 78.00 | **77.43** | -0.57 | 29.8 % | 423 V | 0 -> 14 |
-| ds5_time_optimal | 49.43 | **45.71** | -3.72 | 9.7 % | 407 V | 214 -> 308 |
-| **Weighted mean** | **60.47** | **65.18** | **+4.71** | | | |
+| ds1_unmanaged | 33.67 | **42.04** | +8.37 | 15.5 % | 425 V | 249 -> 348 |
+| ds2_lift_coast | 78.00 | **71.28** | -6.72 | 30.2 % | 439 V | 0 -> 356 |
+| ds3_hard_push | 60.79 | **67.63** | +6.84 | 36.8 % | 455 V | 108 -> 352 |
+| ds4_noisy_ir | 78.00 | **71.28** | -6.72 | 30.2 % | 424 V | 0 -> 356 |
+| ds5_time_optimal | 49.43 | **48.55** | -0.88 | 11.4 % | 414 V | 214 -> 356 |
+| **Weighted mean** | **60.47** | **60.62** | **+0.15** | | | |
 
 All five scenarios clear every gate, at nominal pack resistance and at x1.25
-(`scripts/stress_ir_sweep.py`). A stint that has nothing to save (ds2, ds4) now
-keeps its chatter at 14: its short markers were being issued below the nominal
-arming speed, and once that floor is actually enforced they disappear, which is
-worth 7.4 points per stint. Saving stints still cue once per braking approach
-and still pay the harness's anti-chatter term (ds1 236, ds5 308), because its
-counter only resets on the 4.5 % of the lap more than 90 m from a brake. The
-trade, the energy sizing behind each lift and the HID speed floor are written up
-in [docs/strategy.md](docs/strategy.md); the requirement-by-requirement
-verification is in [docs/judging-readiness.md](docs/judging-readiness.md).
+(`scripts/stress_ir_sweep.py`: worst min pack 413.6 V nominal, 394.4 V at
+×1.25). The score is now dominated by the harness's anti-chatter term: one lift
+before every braking zone is two transitions per approach, and its counter only
+resets on the 4.5 % of the lap more than 90 m from a brake, so all five stints
+pay it (348-356 events). That is the deliberate cost of the per-zone cue the
+brief asks for: the two no-save stints used to score 77.4 because they issued
+nothing, which is exactly the push → brake behaviour this change removes. Gate
+safety is unchanged. The trade, the energy sizing behind each lift and the HID
+speed floor are written up in [docs/strategy.md](docs/strategy.md); the
+requirement-by-requirement verification is in
+[docs/judging-readiness.md](docs/judging-readiness.md).
 
 What produced it, measured rather than assumed:
 
-- **One energy-sized lift per braking approach.** `dist_to_next_brake_m` counts
-  down to the next zone and 94 % of the lap sits inside some 10-85 m approach, so
-  the planner latches a lift point per approach: `14 m + 0.12 m per km/h over
-  reference + the share of this lap's coast budget the approach can still
-  spend`. The budget is sized from energy - outstanding kWh divided by laps
-  left, divided by the kWh the car burns per metre - so a 0.3 kWh deficit over
-  17 laps is ~18 m of coasting, not 18 m at all fifteen corners. Each approach
-  gets one cue: it is not re-lit inside the same approach, and never within a
-  second of the last one ending.
-- **The arming floor is enforced, not just reported.** A cue starts only at
-  90 km/h on a stint with nothing to save (40 km/h while saving, 45 km/h
-  critical), and clears on the same tick under braking, in a braking zone, in a
-  sub-40 m corner or below the hold speed. Before this change the floor was
-  computed but never gated the start, so the nominal-push HID lap lit markers at
-  61-77 km/h.
+- **A lift before every braking zone, sized by energy.** `dist_to_next_brake_m`
+  counts down to the next zone and 94 % of the lap sits inside some 10-85 m
+  approach, so the planner latches a lift point per approach: `22 m + 0.12 m per
+  km/h over reference + the share of this lap's coast budget the approach can
+  still spend`. The budget is sized from energy - outstanding kWh divided by
+  laps left, divided by the kWh the car burns per metre - so a 0.3 kWh deficit
+  over 17 laps is ~18 m of coasting, not 18 m at all fifteen corners. Each
+  approach gets one cue: it is not re-lit inside the same approach, and never
+  within a second of the last one ending. The lift is withdrawn at 12 m, where
+  the brake lamp takes over (`BRAKE_CUE_LEAD_M`), so the driver is never told to
+  lift and brake at the same time.
+- **Cued at the speed the lap is actually driven.** The organiser's nominal-push
+  and noisy laps sit at 52-88 km/h in every braking approach, so a 90 km/h
+  arming gate suppressed the cue completely and the driver went push → brake.
+  The floor is now the rubric's 30 km/h (40 saving, 45 critical) and the cue
+  clears on the same tick under braking, in a braking zone, in a sub-40 m corner
+  or below the hold speed. Measured on the HID path: 27 lifts per lap, none on
+  the brakes, none in a sub-40 m corner, none below 30 km/h.
+- **The drive phase is published, not inferred.** Replay frames carry
+  `drivePhase` (`PUSH`/`LIFT`/`BRAKE`/`CORNER`), `driverLift`,
+  `liftLeadM` and `distToLiftPointM`, so the wheel prints LIFT before BRAKE and
+  its lift cell counts down to the lift point instead of showing `--`.
 - **A 13 % planned reserve instead of 5 %.** At 3.4 % SoC the pack's open-circuit
   voltage is still ~445 V, but the ~130 A demand at 0.50 ohm sags the terminals
   below the 392 V BMS cutoff. The binding end-of-stint constraint is voltage, not
@@ -251,7 +279,7 @@ Provenance and the duration mismatch: [datasets/README.md](datasets/README.md).
 ## Quality gates
 
 ```bash
-PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 56 tests
+PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 59 tests
 .venv/bin/python -m ruff check strategy backend scripts   # lint
 cd frontend && npm run build                              # typecheck + bundle
 ```
@@ -259,10 +287,10 @@ cd frontend && npm run build                              # typecheck + bundle
 GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`).
 The `score` job runs `test.py` and fails when any scenario trips a hard gate (SoC
 < 2 %, min voltage < 392 V, DC power > 75 kW) or when the weighted mean falls
-below `MIN_MEAN_SCORE` (64.5, the current 65.18 mean minus a margin). The same job
-also runs `scripts/stress_ir_sweep.py` at x1.00/x1.25 (no gate may fail on a
-worse pack) and `scripts/hid_replay_check.py` (no cue under braking, none inside
-a sub-40 m corner, none below the 90 km/h nominal arming speed, and at most one
+below `MIN_MEAN_SCORE` (60.1, the current 60.62 mean minus half a point). The
+same job also runs `scripts/stress_ir_sweep.py` at x1.00/x1.25 (no gate may fail
+on a worse pack) and `scripts/hid_replay_check.py` (no cue under braking, none
+inside a sub-40 m corner, none below the 30 km/h absolute floor, and at most one
 cue per braking approach). The "is the reference data present" guard now only
 fires on a checkout holding nothing but the synthetic development set.
 

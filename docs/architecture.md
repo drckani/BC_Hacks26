@@ -37,6 +37,11 @@ others.
 string and the projected reserve. `step_payload()` narrows that to the BC Hacks
 contract.
 
+The decision also carries the driver sequence — `drivePhase` (`PUSH` → `LIFT` →
+`BRAKE` → `CORNER`) and `driverLift`, plus the latched lift lead (`liftLeadM`,
+`distToLiftPointM`). The replay publishes them verbatim, so the cockpit renders
+the phase the planner chose; the wheel never derives a phase of its own.
+
 ### Why the reason string exists
 
 A cue without an explanation is unmaintainable at a race weekend. Every branch in

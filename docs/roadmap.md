@@ -10,7 +10,7 @@ approach is next. Ranking windows by wasted-drag energy per second of lap time
 requires track knowledge, not new plumbing: build the ranking in
 `planning/track_model.py`, consume it in `LiftPlanner`.
 
-**Adaptive reserve.** Replace the constant 5 % target with a value derived from
+**Adaptive reserve.** Replace the constant 13 % target with a value derived from
 remaining lap-time value and pack temperature. Implement a new
 `EnergyBudgetManager` policy; `BudgetState` stays the same.
 

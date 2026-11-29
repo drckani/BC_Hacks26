@@ -359,11 +359,11 @@ class StrategyEngine:
             "criticalSocPct": self._config.driver.critical_soc_pct,
             "criticalVoltageV": self._config.driver.critical_voltage_v,
             "filterAlpha": self._config.filter.alpha,
-            "liftBandM": [
-                self._config.governor.min_lift_m,
-                max(self._config.governor.max_lift_m, self._config.planner.critical_approach_max_m),
-            ],
-            "baseLiftM": self._config.governor.base_lift_m,
+            # The planner owns the lift point now. Report the window and base it
+            # actually publishes, not the governor's informational band, so the
+            # dashboard's "m vs base" explanation names the real lift point.
+            "liftBandM": [planner.approach_min_m, planner.approach_max_m],
+            "baseLiftM": planner.cue_base_m,
             "cuePulsePeriodsS": [
                 self._config.driver.yellow_period_s,
                 self._config.driver.red_period_s,

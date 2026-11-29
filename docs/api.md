@@ -6,7 +6,7 @@ Base prefix: `/api/v1`. Read-only, JSON, gzip-enabled. Interactive schema at
 ## `GET /health`
 
 ```json
-{ "status": "ok", "strategyVersion": "1.0.0", "datasetsAvailable": true, "sessionsAvailable": 8 }
+{ "status": "ok", "strategyVersion": "1.3.0", "datasetsAvailable": true, "sessionsAvailable": 8 }
 ```
 
 ## `GET /sessions`
@@ -23,8 +23,8 @@ dataset is reported with `"available": false` and does not break the UI.
     "kind": "stint",
     "available": true,
     "lapCount": 22,
-    "sampleCount": 11242,
-    "durationS": 1141.8,
+    "sampleCount": 13750,
+    "durationS": 1440.5,
     "startSocPct": 93.5
   }
 ]
@@ -43,7 +43,7 @@ payload, so they are always synchronised.
 ```jsonc
 {
   "session":   { "id": "...", "kind": "stint", "lapCount": 22, "startLap": 1,
-                 "sampleRateHz": 10, "durationS": 1141.8, ... },
+                 "sampleRateHz": 10, "durationS": 1440.5, ... },
   "frames":    [ /* one object per 100 ms sample, see below */ ],
   "laps":      [ { "lap": 1, "durationS": 51.2, "energyKwh": 0.19, "liftDutyPct": 6.4,
                    "minVoltageV": 448.1, "minSocPct": 89.4, "averageSpeedKmh": 70.2,
@@ -53,13 +53,14 @@ payload, so they are always synchronised.
   "summary":   { "finishSocPct": 6.23, "baselineFinishSocPct": 0.11,
                  "energyKwh": 4.4, "baselineEnergyKwh": 4.71,
                  "minVoltageV": 395.0, "maxPowerKw": 61.4,
-                 "liftDutyPct": 7.3, "cueCount": 56,
+                 "liftDutyPct": 6.8, "cueCount": 240,
                  "lapStatusCounts": { "GREEN": 14, "YELLOW": 6, "RED": 2, "PARTIAL": 0 },
-                 "compliancePct": 92.0, "cuesAnswered": 46, "cuesEvaluated": 50,
-                 "cuesIssued": 50, ... },
+                 "compliancePct": 92.1, "cuesAnswered": 221, "cuesEvaluated": 240,
+                 "cuesIssued": 240, ... },
   "track":     { "lengthM": 994, "points": [...], "zones": [...], "corners": [...] },
   "strategy":  { "version": "1.3.0", "targetFinishSocPct": 13.0, "approachWindowM": [10, 85],
-                 "liftBandM": [10, 85], "baseLiftM": 14, "governor": { ... }, ... }
+                 "liftBandM": [10, 85], "baseLiftM": 22, "minCueSpeedKmh": 30,
+                 "governor": { ... }, ... }
 }
 ```
 
@@ -84,7 +85,11 @@ payload, so they are always synchronised.
 | `inLiftWindow`, `distToNextBrakeM`, `cornerRadiusM`, `brakingZone`, `sector` | | spatial context |
 | `baselineSocPct`, `baselineEnergyKwh`, `baselineSpeedKmh`, `baselineVoltageV` | number | unmanaged comparison run |
 | `gLat`, `gLong` | number | lateral / longitudinal acceleration in g, derived from curvature and the plant step |
-| `liftDistanceM`, `remainingLiftM` | number | governor recommendation and coast left at this instant; `saveRequired` is what makes the distance actionable |
+| `liftDistanceM`, `remainingLiftM` | number | distance to the next braking zone and the coast still requested at this instant |
+| `liftLeadM`, `distToLiftPointM` | number | latched lift point for this approach (metres before the zone) and the distance left to it (negative once passed) |
+| `drivePhase` | `PUSH \| LIFT \| BRAKE \| CORNER` | the sequence the driver is shown; `BRAKE` is never published without `LIFT` ahead of it |
+| `driverLift` | `0 \| 1` | the purple lamp: 1 only between the lift point and the brake handover |
+| `liftPointOffsetM`, `liftPointLaps`, `liftPointSettled` | number/bool | reserved per-zone learning fields; currently 0 / 0 / false because the planner learns one stint-wide bias (`learnedBiasM`) |
 | `energyDeficitKwh`, `expectedEnergyKwh` | number | deviation from plan and the allowance at this distance |
 | `confidencePct` | number | governor confidence **at this frame** |
 | `compliancePct` | number or null | share of resolved cue outcomes answered **by this frame**; null until an outcome resolves |

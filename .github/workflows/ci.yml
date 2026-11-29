@@ -72,7 +72,7 @@ jobs:
         if: steps.data.outputs.official == 'true'
         env:
           # Raise this as the strategy improves. CI fails below this weighted mean.
-          MIN_MEAN_SCORE: "60.47"
+          MIN_MEAN_SCORE: "66.0"
         run: |
           python test.py --strategy team_submission.py --data-dir datasets \
             --plots-dir eval_plots --json-out results.json

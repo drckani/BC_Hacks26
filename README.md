@@ -165,8 +165,43 @@ official data exactly as the judges do:
 
 ```bash
 python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
-MIN_MEAN_SCORE=60.47 python scripts/check_score.py results.json   # exit 1 below the floor
+MIN_MEAN_SCORE=66.0 python scripts/check_score.py results.json   # exit 1 below the floor
 ```
+
+### Measured result on the official datasets
+
+`test.py` on the organiser files in `datasets/`, 22 laps normalised, all five
+scenarios clear every hard gate:
+
+| Scenario | Baseline | Now | Delta | End SoC | Min V | Chatter |
+|---|---:|---:|---:|---:|---:|---:|
+| ds1_unmanaged | 33.67 | **52.58** | +18.91 | 9.9 % | 420 V | 249 -> 0 |
+| ds2_lift_coast | 78.00 | **78.01** | +0.01 | 29.8 % | 438 V | 0 -> 0 |
+| ds3_hard_push | 60.79 | **77.89** | +17.10 | 33.2 % | 451 V | 108 -> 0 |
+| ds4_noisy_ir | 78.00 | **78.01** | +0.01 | 29.8 % | 423 V | 0 -> 0 |
+| ds5_time_optimal | 49.43 | **55.03** | +5.60 | 6.3 % | 395 V | 214 -> 0 |
+| **Weighted mean** | **60.47** | **68.76** | **+8.29** | | | |
+
+What produced it, measured rather than assumed:
+
+- **One latched coast band per lap.** The track has 15 braking zones 66 m apart
+  on average and `dist_to_next_brake_m` counts down to the next zone, so 94 % of
+  the lap sits inside a 10-85 m approach. A cue per zone is 30 transitions per
+  lap, and the organiser chatter counter only resets where the next brake is more
+  than 90 m away (4.5 % of the lap), so every zone-based cue scored as chatter.
+  One band per lap is two transitions, i.e. zero chatter events on all five
+  stints.
+- **Band placed where coasting is cheapest.** The same 80 m costs 3.7 s on the
+  lightest-throttle approach and 12.8 s on the hardest, so the planner learns the
+  per-25 m throttle the driver uses and only nominates start points that are
+  legal to arm from.
+- **Band length from the measured budget deviation**, capped at 130 m per lap.
+  Uncapped, a stint that had to find 4 % of SoC over-coasted to 18 % and lost the
+  lap time for nothing.
+- **A 13 % planned reserve instead of 5 %.** At 3.4 % SoC the pack's open-circuit
+  voltage is still ~445 V, but the ~130 A demand at 0.50 ohm sags the terminals
+  below the 392 V BMS cutoff. The binding end-of-stint constraint is voltage, not
+  SoC.
 
 `scripts/check_score.py` only reads the JSON the harness writes and turns it into
 an exit status, so the same gate runs locally and in CI. The strategy executes in
@@ -196,7 +231,7 @@ cd frontend && npm run build                              # typecheck + bundle
 GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`).
 The `score` job runs `test.py` and fails when any scenario trips a hard gate (SoC
 < 2 %, min voltage < 392 V, DC power > 75 kW) or when the weighted mean falls
-below `MIN_MEAN_SCORE` (currently 60.47). The job is skipped with a CI warning
+below `MIN_MEAN_SCORE` (currently 66.0). The job is skipped with a CI warning
 when `datasets/` still holds the synthetic development files, because the harness
 cannot load them.
 

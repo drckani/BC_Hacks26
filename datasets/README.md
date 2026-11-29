@@ -19,7 +19,7 @@ discovers files at startup and `test.py` scores them automatically:
 
 ```bash
 python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
-MIN_MEAN_SCORE=60.47 python scripts/check_score.py results.json
+MIN_MEAN_SCORE=66.0 python scripts/check_score.py results.json
 ```
 
 How to tell whether the organiser files are in place: the official `track.csv`

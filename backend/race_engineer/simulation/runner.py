@@ -32,6 +32,11 @@ from .plant import CircuitPlant
 
 EngineFactory = Callable[[], StrategyEngine]
 
+#: Bumped whenever the replay wire format gains fields a client must read. The
+#: cockpit compares it against its own constant, so a backend left running from
+#: an older commit is reported as a version mismatch instead of a render fault.
+REPLAY_SCHEMA = 2
+
 
 @dataclass(frozen=True, slots=True)
 class ReplayBundle:

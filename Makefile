@@ -2,10 +2,11 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 PYTHONPATH := strategy:backend
 
-.PHONY: help install data api web test lint format harness clean
+.PHONY: help install data api restart web test lint format harness clean
 
 help:
 	@echo "make install  - create .venv and install Python dependencies"
+	@echo "make restart  - stop the API on :8000 and start the current one"
 	@echo "make data     - regenerate the reference datasets in datasets/"
 	@echo "make api      - run the FastAPI backend on :8000"
 	@echo "make web      - run the Vite cockpit on :3000"
@@ -23,6 +24,14 @@ data:
 
 api:
 	PYTHONPATH=$(PYTHONPATH) $(PY) -m uvicorn race_engineer.main:app --host 0.0.0.0 --port 8000 --reload
+
+# A uvicorn started before a pull keeps serving the old replay format even after
+# the code changes, and a second `make api` then fails because the port is taken.
+# This stops whatever listens on :8000 first, then starts the current backend.
+restart:
+	-@lsof -ti tcp:8000 | xargs -r kill 2>/dev/null || true
+	@sleep 1
+	$(MAKE) api
 
 web:
 	cd frontend && npm run dev

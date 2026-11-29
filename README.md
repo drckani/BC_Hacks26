@@ -88,13 +88,17 @@ fail with `Cannot read properties of undefined (reading 'toFixed')`.
 Restart the backend so it rebuilds replays with the current strategy engine:
 
 ```bash
-# stop the running uvicorn (Ctrl-C), then
-make api
+make restart
 ```
 
-The cockpit now checks the replay contract on load and names the missing fields
-instead of crashing. `make api` runs uvicorn with `--reload`, so later pull and
-Python edits are picked up automatically.
+`make restart` stops whatever is listening on port 8000 first — a forgotten
+uvicorn would otherwise keep the port and the stale replay — then starts the
+current API with `--reload`.
+
+Every replay now carries a `replaySchema` number. The cockpit compares it with
+the version it was built against and says so precisely (`this cockpit speaks
+replay schema 2, but … returned no schema marker`), including which origin
+answered, so a stray `VITE_API_BASE` in `frontend/.env.local` is visible too.
 
 Open <http://localhost:3000>. The Vite dev server proxies `/api` to port 8000.
 `make api`, `make web`, `make data`, `make test` wrap the same commands.

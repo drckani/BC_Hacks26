@@ -43,6 +43,8 @@ export const fetchReplay = (sessionId: string, signal?: AbortSignal) =>
  * JSON but missing these, which used to surface as `undefined.toFixed` and a
  * blank screen. Failing here names the real problem instead.
  */
+const REPLAY_SCHEMA = 2;
+
 const REQUIRED_FRAME_FIELDS = [
   "lapsRemaining",
   "cornerIndex",
@@ -62,10 +64,28 @@ const REQUIRED_FRAME_FIELDS = [
   "learningStatus",
 ] as const;
 
+function apiOrigin(): string {
+  if (API_BASE) return `the API at ${API_BASE}`;
+  const origin = typeof window === "undefined" ? "the API" : window.location.origin;
+  return `${origin}/api (via the dev proxy)`;
+}
+
 export function assertReplayContract(bundle: ReplayBundle): void {
   const frame = bundle?.frames?.[0];
   if (!frame) {
     throw new Error("The strategy API returned a replay with no frames.");
+  }
+
+  // Checked first: a missing marker means the responding process predates this
+  // handshake, so every newer field will be missing too and one clear sentence
+  // beats a list of field names.
+  if (bundle.replaySchema !== REPLAY_SCHEMA) {
+    const served = bundle.replaySchema ?? "no schema marker";
+    throw new Error(
+      `This cockpit speaks replay schema ${REPLAY_SCHEMA}, but ${apiOrigin()} returned schema ${served}. ` +
+        "An older backend is still answering: run `make restart` to stop whatever holds port 8000 " +
+        "and start the current API, then Retry. If VITE_API_BASE is set, check it points at that server.",
+    );
   }
   const missing = REQUIRED_FRAME_FIELDS.filter(
     (field) => (frame as unknown as Record<string, unknown>)[field] === undefined,
@@ -75,10 +95,11 @@ export function assertReplayContract(bundle: ReplayBundle): void {
     missing.push("liftTimeline" as (typeof REQUIRED_FRAME_FIELDS)[number]);
   }
   if (missing.length > 0) {
+    const named = missing.slice(0, 4).join(", ");
+    const rest = missing.length > 4 ? ` and ${missing.length - 4} more` : "";
     throw new Error(
-      `The strategy API is serving an older replay format (missing ${missing.join(
-        ", ",
-      )}). Restart the backend so it matches this frontend — stop uvicorn and run \`make api\` — then retry.`,
+      `${apiOrigin()} returned replay schema ${REPLAY_SCHEMA} without ${named}${rest}. ` +
+        "The backend and the cockpit are from different commits — run `make restart`, then Retry.",
     );
   }
 }

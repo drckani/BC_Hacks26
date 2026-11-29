@@ -16,7 +16,7 @@ from fsae_strategy import STRATEGY_VERSION
 
 from ..datasets import SESSION_DEFINITIONS, DatasetRepository
 from ..services.replay_service import ReplayService
-from ..simulation.runner import strategy_descriptor
+from ..simulation.runner import REPLAY_SCHEMA, strategy_descriptor
 from .dependencies import get_replay_service, get_repository
 from .schemas import HealthResponse, SessionInfo, StrategyDescriptor
 
@@ -69,6 +69,7 @@ def get_replay(
         raise HTTPException(status_code=422, detail=str(error)) from None
 
     payload: dict[str, Any] = {
+        "replaySchema": REPLAY_SCHEMA,
         "session": bundle.session,
         "frames": bundle.frames,
         "laps": bundle.laps,

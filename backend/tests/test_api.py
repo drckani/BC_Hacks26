@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from race_engineer.config import REPO_ROOT
 from race_engineer.main import app
+from race_engineer.simulation.runner import REPLAY_SCHEMA
 
 DATASETS = REPO_ROOT / "datasets"
 pytestmark = pytest.mark.skipif(
@@ -47,6 +48,7 @@ def test_replay_is_closed_loop_and_gate_safe(client: TestClient) -> None:
     response = client.get(f"/api/v1/sessions/{SESSION_ID}/replay")
     assert response.status_code == 200
     bundle = response.json()
+    assert bundle["replaySchema"] == REPLAY_SCHEMA
 
     frames = bundle["frames"]
     summary = bundle["summary"]

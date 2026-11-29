@@ -274,6 +274,8 @@ export interface ReplaySession {
 }
 
 export interface ReplayBundle {
+  /** Wire-format version of the replay payload; the cockpit refuses older ones. */
+  replaySchema: number;
   session: ReplaySession;
   frames: ReplayFrame[];
   laps: LapSummary[];

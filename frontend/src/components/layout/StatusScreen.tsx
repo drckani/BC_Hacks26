@@ -22,7 +22,7 @@ export function StatusScreen({ status, error, onRetry }: StatusScreenProps) {
           {error ?? "The strategy API did not return a replay."}
         </p>
         <p className="mt-3 font-mono text-[11px] text-ink-faint">
-          Start the backend with `make api`, then retry.
+          Start the backend with `make restart`, then retry.
         </p>
       </div>
       <button

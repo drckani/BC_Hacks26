@@ -31,9 +31,16 @@ discovers files at startup.
 | `hid_test_2_low_soc_sag.csv` | 1 lap | — | 8.2 % → 2 % critical reserve |
 | `hid_test_3_noisy_chatter.csv` | 1 lap | — | noisy bus sensors, 52 % SoC |
 
-`track.csv` carries the platform's extra `pos_x_m`, `pos_z_m` and
-`approach_length_m` columns for the cockpit map and lift windows; the required
-BC Hacks track columns are present unchanged.
+`track.csv` here is synthetic and carries the platform's extra `pos_x_m`,
+`pos_z_m` and `approach_length_m` columns for the cockpit map and lift windows.
+
+The official `track.csv` is a different file: `lap_distance_m` instead of
+`distance_m`, 15 braking zones per lap (several only 2–3 m long), `ref_brake_pct`
+as an extra column, and no `approach_length_m`. The loader accepts either schema:
+distances fall back to the 1 m row index and the approach length defaults to
+60 m, which is documented in `strategy/fsae_strategy/planning/track_model.py`.
+When you dial in the cue windows, re-check them against the official file rather
+than the synthetic one.
 
 ## Regenerating
 

@@ -4,11 +4,12 @@
 Why this exists
 ---------------
 The BC Hacks organisers distribute the reference telemetry separately from the
-repository. So the platform ships a reproducible set of *synthetic* datasets
-with exactly the published column contract, so that the replay system, the
-cockpit and the strategy can be developed and demonstrated without redistributing
-organiser data. Drop the official CSVs into ``datasets/`` to replace them: the
-file names are identical.
+repository, so this script can produce a reproducible *synthetic* set with the
+published column contract for local development.
+
+It writes to ``datasets_synthetic/``, never to ``datasets/``: that directory is
+reserved for the organiser CSVs, and a generator run must never be able to
+overwrite them. Point ``--output`` somewhere else if you want another location.
 
 Physics
 -------
@@ -31,7 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = REPO_ROOT / "datasets"
+DEFAULT_OUTPUT = REPO_ROOT / "datasets_synthetic"
+OFFICIAL_DATASETS_DIR = REPO_ROOT / "datasets"
 STRATEGY_ROOT = REPO_ROOT / "strategy"
 
 import sys
@@ -537,6 +539,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
+    if args.output.resolve() == OFFICIAL_DATASETS_DIR.resolve():
+        raise SystemExit(
+            "Refusing to write synthetic data into datasets/: that directory holds the "
+            "organiser CSVs. Use the default datasets_synthetic/ output instead."
+        )
     args.output.mkdir(parents=True, exist_ok=True)
 
     track = build_track()

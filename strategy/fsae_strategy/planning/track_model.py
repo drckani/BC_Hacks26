@@ -28,6 +28,14 @@ class TrackPoint:
     z_m: float
 
 
+#: The official track.csv has no approach-length column, so a zone without one
+#: gets this window. It is the largest distance at which the scorer accepts a
+#: cue (85 m) is *not* used deliberately: 60 m covers the ~40 m a car needs to
+#: shed 100 km/h at 1 g plus a reaction margin, and keeps the earliest cue inside
+#: the 10-85 m window instead of pinned to its edge.
+DEFAULT_APPROACH_LENGTH_M = 60.0
+
+
 @dataclass(frozen=True, slots=True)
 class BrakingZone:
     index: int
@@ -114,6 +122,15 @@ class TrackModel:
         )
 
     # ------------------------------------------------------------------ builders
+    @staticmethod
+    def _approach_length(row: Mapping[str, Any]) -> float:
+        value = row.get("approach_length_m")
+        try:
+            length = float(value) if value is not None else 0.0
+        except (TypeError, ValueError):
+            length = 0.0
+        return length if length > 0 else DEFAULT_APPROACH_LENGTH_M
+
     def _build_zones(self) -> tuple[BrakingZone, ...]:
         zones: list[BrakingZone] = []
         index = 0
@@ -134,7 +151,7 @@ class TrackModel:
                         start_m=float(current_start),
                         end_m=float(row_index - 1),
                         min_radius_m=0.0 if current_min_radius == float("inf") else current_min_radius,
-                        approach_length_m=float(self._rows[current_start].get("approach_length_m", 60.0) or 60.0),
+                        approach_length_m=self._approach_length(self._rows[current_start]),
                     )
                 )
                 index += 1
@@ -146,7 +163,7 @@ class TrackModel:
                     start_m=float(current_start),
                     end_m=float(len(self._rows) - 1),
                     min_radius_m=0.0 if current_min_radius == float("inf") else current_min_radius,
-                    approach_length_m=float(self._rows[current_start].get("approach_length_m", 60.0) or 60.0),
+                    approach_length_m=self._approach_length(self._rows[current_start]),
                 )
             )
         return tuple(zones)

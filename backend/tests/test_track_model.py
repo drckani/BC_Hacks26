@@ -41,6 +41,27 @@ def test_sample_lookup_is_bounded_and_typed() -> None:
     assert model.sample_at(140).corner_radius_m == 30.0
 
 
+def test_official_track_schema_loads_without_platform_columns() -> None:
+    """The organiser track.csv has `lap_distance_m` and no approach length."""
+    rows = _rows()
+    for index, row in enumerate(rows):
+        del row["approach_length_m"]
+        row["lap_distance_m"] = float(index)
+
+    model = TrackModel(rows)
+    assert len(model.zones) == 1
+    assert model.zones[0].approach_length_m == 60.0
+    assert model.sample_at(140).corner_radius_m == 30.0
+    assert model.snapshot.length_m == 400
+
+
+def test_explicit_approach_length_is_preserved() -> None:
+    rows = _rows()
+    for row in rows:
+        row["approach_length_m"] = 82.0
+    assert TrackModel(rows).zones[0].approach_length_m == 82.0
+
+
 def test_snapshot_contains_geometry() -> None:
     model = TrackModel(_rows())
     snapshot = model.snapshot

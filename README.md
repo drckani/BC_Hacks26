@@ -55,8 +55,9 @@ Requirements: Python 3.11+, Node 20+.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 
-# 2. Reference datasets (synthetic, see datasets/README.md)
+# 2. Optional: synthetic data for local development, in datasets_synthetic/
 .venv/bin/python scripts/generate_datasets.py
+# The cockpit and API read datasets/, which is reserved for the organiser CSVs.
 
 # 3. Backend — terminal A
 PYTHONPATH=strategy:backend .venv/bin/python -m uvicorn race_engineer.main:app \
@@ -170,16 +171,19 @@ The strategy executes in well under 1 ms per call (tested in
 
 ## Datasets
 
-The public reference telemetry is distributed by the organisers, not the
-repository. `scripts/generate_datasets.py` produces a deterministic synthetic set
-with the exact published column contract and stints calibrated to the energy
-totals in the challenge brief. Drop the official CSVs into `datasets/` with the
-same names to replace them. Details and caveats: [datasets/README.md](datasets/README.md).
+`datasets/` is where the organiser files belong: the five stints, `track.csv`,
+the three HID laps and `hid_judging_single_lap.csv`. The scoring harness
+(`test.py`) is distributed separately and is not part of this repository.
+
+`scripts/generate_datasets.py` produces a deterministic synthetic set with the
+same column contract for local development. It writes to `datasets_synthetic/`
+and refuses to write into `datasets/`, so it cannot clobber organiser data.
+Details and caveats: [datasets/README.md](datasets/README.md).
 
 ## Quality gates
 
 ```bash
-PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 25 tests
+PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 40 tests
 .venv/bin/python -m ruff check strategy backend scripts   # lint
 cd frontend && npm run build                              # typecheck + bundle
 ```

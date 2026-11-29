@@ -31,12 +31,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Regenerate reference datasets
-        run: python scripts/generate_datasets.py
-
-      - name: Datasets are reproducible
-        run: git diff --exit-code -- datasets
-
       - name: Lint
         run: python -m ruff check strategy backend scripts
 

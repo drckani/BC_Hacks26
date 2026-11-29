@@ -1,4 +1,4 @@
-"""VOLT — FSAE EV Platform backend package.
+"""FVolt — FSAE EV Platform backend package.
 
 Development layout note
 -----------------------

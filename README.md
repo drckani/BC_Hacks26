@@ -1,6 +1,6 @@
-# VOLT — FSAE EV
+# FVolt — FSAE EV
 
-VOLT is a Formula Student Electric endurance platform: an energy strategy
+FVolt (Formula Volt) is a Formula Student Electric endurance platform: an energy strategy
 engine, a driver cockpit, and a pit-wall replay system built as one platform
 rather than a demo script.
 

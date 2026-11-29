@@ -30,7 +30,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="VOLT — FSAE EV Platform",
+    title="FVolt — FSAE EV Platform",
     version=__version__,
     description=(
         "Energy strategy, driver cueing and replay analysis for a Formula Student "

@@ -1,5 +1,4 @@
 import type { SessionInfo } from "@shared/contracts";
-import logo from "@/assets/volt-logo.svg";
 
 interface AppHeaderProps {
   sessions: SessionInfo[];
@@ -13,7 +12,13 @@ export function AppHeader({ sessions, sessionId, onSelectSession, view, onChange
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
       <div className="flex shrink-0 items-center gap-2.5">
-        <img src={logo} alt="VOLT" className="h-8 w-auto" />
+        <div className="relative h-10 w-[148px] shrink-0 overflow-hidden" aria-label="FVolt">
+          <img
+            src="/fvolt-logo.png"
+            alt="FVolt logo"
+            className="absolute left-[-47px] top-[-16px] h-[82px] w-[247px] max-w-none mix-blend-screen"
+          />
+        </div>
         <span className="eyebrow hidden whitespace-nowrap xl:inline">FSAE EV · Energy Strategy</span>
       </div>
 

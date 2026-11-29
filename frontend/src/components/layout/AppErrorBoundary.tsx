@@ -21,7 +21,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("VOLT render failure", error, info.componentStack);
+    console.error("FVolt render failure", error, info.componentStack);
   }
 
   render(): ReactNode {

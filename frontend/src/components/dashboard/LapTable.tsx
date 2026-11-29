@@ -59,8 +59,8 @@ export function LapTable({ laps, activeLap }: LapTableProps) {
               <th className="py-1.5 text-right font-normal">Energy</th>
               <th className="py-1.5 text-right font-normal">Δ target</th>
               <th className="py-1.5 text-right font-normal">SoC used</th>
-              <th className="py-1.5 text-right font-normal">Avg kW</th>
-              <th className="py-1.5 text-right font-normal">Peak kW</th>
+              <th className="py-1.5 text-right font-normal">Avg replay kW</th>
+              <th className="py-1.5 text-right font-normal">Peak replay kW</th>
               <th className="py-1.5 text-right font-normal">Lifts</th>
               <th className="py-1.5 text-right font-normal">Brakes</th>
               <th className="py-1.5 text-right font-normal">Strat</th>
@@ -98,11 +98,15 @@ export function LapTable({ laps, activeLap }: LapTableProps) {
                   <td className="tabular py-1 text-right">{formatNumber(lap.minVoltageV, 1)}</td>
                   <td
                     className={`tabular py-1 pr-3 text-right ${
-                      lap.compliancePct >= 80 ? "text-ink" : "text-caution"
+                      lap.cuesEvaluated === 0
+                        ? "text-ink-faint"
+                        : (lap.compliancePct ?? 0) >= 80
+                          ? "text-ink"
+                          : "text-caution"
                     }`}
-                    title={`${lap.cuesAnswered}/${lap.cuesIssued} cues answered on this lap`}
+                    title={lap.cuesIssued ? `${lap.cuesAnswered}/${lap.cuesEvaluated} evaluated · ${lap.cuesIssued} cues issued on this lap` : "No cues issued on this lap"}
                   >
-                    {formatPercent(lap.compliancePct, 0)}
+                    {lap.cuesEvaluated ? formatPercent(lap.compliancePct ?? 0, 0) : "—"}
                   </td>
                 </tr>
               );

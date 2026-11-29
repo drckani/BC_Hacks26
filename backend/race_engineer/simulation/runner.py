@@ -35,7 +35,7 @@ EngineFactory = Callable[[], StrategyEngine]
 #: Bumped whenever the replay wire format gains fields a client must read. The
 #: cockpit compares it against its own constant, so a backend left running from
 #: an older commit is reported as a version mismatch instead of a render fault.
-REPLAY_SCHEMA = 3
+REPLAY_SCHEMA = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +102,7 @@ class ReplayRunner:
                 cue_obeyed=(
                     None if frame["cueObeyed"] is None else frame["cueObeyed"] == 1
                 ),
+                cue_issued=frame["cueIssued"],
                 mode=frame["mode"],
             )
             for frame in frames
@@ -122,11 +123,7 @@ class ReplayRunner:
             "minVoltageV": _round(min(frame["voltageV"] for frame in frames), 2),
             "maxPowerKw": _round(max(frame["powerKw"] for frame in frames), 2),
             "liftDutyPct": _round(100.0 * lift_frames / max(1, len(frames)), 2),
-            "cueCount": sum(
-                1
-                for previous, current in zip(frames, frames[1:], strict=False)
-                if previous["liftCue"] != current["liftCue"] and current["liftCue"] == 1
-            ),
+            "cueCount": sum(1 for frame in frames if frame["cueIssued"]),
             "predictedFinishSocPct": _round(final["predictedFinishSocPct"], 2),
             "startSocPct": _round(frames[0]["socPct"], 2),
             "sampleRateHz": CONTROL_RATE_HZ,
@@ -139,15 +136,19 @@ class ReplayRunner:
                 status: sum(1 for lap in laps if lap["status"] == status)
                 for status in ("GREEN", "YELLOW", "RED", "PARTIAL")
             },
-            "compliancePct": _round(
-                100.0 * sum(frame["cueObeyed"] == 1 for frame in frames if frame["cueObeyed"] is not None)
-                / max(1, sum(1 for frame in frames if frame["cueObeyed"] is not None)),
-                1,
-            )
-            if any(frame["cueObeyed"] is not None for frame in frames)
-            else 100.0,
+            "compliancePct": (
+                _round(
+                    100.0
+                    * sum(frame["cueObeyed"] == 1 for frame in frames if frame["cueObeyed"] is not None)
+                    / sum(1 for frame in frames if frame["cueObeyed"] is not None),
+                    1,
+                )
+                if any(frame["cueObeyed"] is not None for frame in frames)
+                else None
+            ),
+            "cuesEvaluated": sum(1 for frame in frames if frame["cueObeyed"] is not None),
             "cuesAnswered": sum(1 for frame in frames if frame["cueObeyed"] == 1),
-            "cuesIssued": sum(1 for frame in frames if frame["cueObeyed"] is not None),
+            "cuesIssued": sum(1 for frame in frames if frame["cueIssued"]),
         }
 
         return ReplayBundle(
@@ -349,6 +350,10 @@ class ReplayRunner:
             "voltageV": _round(state.bus_voltage_v, 2),
             "currentA": _round(state.bus_current_a, 1),
             "powerKw": _round(state.dc_power_kw, 2),
+            "powerViKw": _round(
+                _round(state.bus_voltage_v, 2) * _round(state.bus_current_a, 1) / 1000.0,
+                2,
+            ),
             "cumEnergyKwh": _round(state.cum_energy_kwh, 4),
             "predictedFinishSocPct": _round(projected, 2),
             "mode": mode,
@@ -417,39 +422,55 @@ class ReplayRunner:
         # throttle must fall by at least 30 points, or below 5 %, within two
         # seconds of the cue being issued. Mere corner coasting is not credit.
         #
-        # The result is stored once on the cue's *onset* frame (`cueObeyed`), so
-        # each cue belongs to exactly one lap and can be counted rather than
-        # averaged. `compliancePct` on every frame is the running stint share,
-        # which is a different scope and is labelled as such in the UI.
+        # The final outcome is stored on the cue's *onset* frame (`cueObeyed`)
+        # for lap attribution. Running compliance is updated when the response
+        # occurs or the two-second response window expires, never from future
+        # frames before the replay cursor reaches that time.
         onset_results: dict[int, bool] = {}
+        resolution_results: dict[int, list[bool]] = {}
         for index, frame in enumerate(frames):
             if frame["liftCue"] != 1:
                 continue
             if index > 0 and frames[index - 1]["liftCue"] == 1:
                 continue
+            frame["cueIssued"] = True
             reference = frame["throttlePct"]
             horizon_s = frame["timeS"] + 2.0
             obeyed = False
             cursor = index
+            response_index: int | None = None
             while cursor < len(frames) and frames[cursor]["timeS"] <= horizon_s:
                 throttle = frames[cursor]["throttlePct"]
                 if throttle < 5.0 or throttle <= reference - 30.0:
                     obeyed = True
+                    response_index = cursor
                     break
                 cursor += 1
-            onset_results[index] = obeyed
+            resolution_index = response_index if response_index is not None else cursor
+            if resolution_index < len(frames):
+                onset_results[index] = obeyed
+                resolution_results.setdefault(resolution_index, []).append(obeyed)
 
-        total = 0
+        issued = 0
+        evaluated = 0
         obeyed_count = 0
         for index, frame in enumerate(frames):
-            result = onset_results.get(index)
-            if result is not None:
-                total += 1
+            frame.setdefault("cueIssued", False)
+            if frame["liftCue"] == 1 and (index == 0 or frames[index - 1]["liftCue"] != 1):
+                issued += 1
+            onset_result = onset_results.get(index)
+            if onset_result is not None:
+                frame["cueObeyed"] = 1 if onset_result else 0
+            for result in resolution_results.get(index, []):
+                evaluated += 1
                 if result:
                     obeyed_count += 1
-                frame["cueObeyed"] = 1 if result else 0
-            running = round(100.0 * obeyed_count / total, 1) if total else 100.0
-            frame["compliancePct"] = running
+            frame["cuesIssued"] = issued
+            frame["cuesEvaluated"] = evaluated
+            frame["cuesAnswered"] = obeyed_count
+            frame["compliancePct"] = (
+                round(100.0 * obeyed_count / evaluated, 1) if evaluated else None
+            )
 
     @staticmethod
     def _annotate_corners(frames: list[dict[str, Any]], track: TrackModel) -> None:

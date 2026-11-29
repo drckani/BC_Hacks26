@@ -16,6 +16,7 @@ def _frame(
     index: int,
     *,
     cue: bool = False,
+    issued: bool = False,
     obeyed: bool | None = None,
 ) -> LapSample:
     return LapSample(
@@ -27,17 +28,23 @@ def _frame(
         voltage_v=500.0,
         speed_kmh=90.0,
         lift_cue=cue,
+        cue_issued=issued,
         cue_obeyed=obeyed,
         expected_energy_kwh=index * 0.01,
     )
 
 
 def test_compliance_is_per_cue_not_a_cumulative_average() -> None:
-    lap_one = [_frame(1, 0), _frame(1, 1, cue=True, obeyed=True), _frame(1, 2)]
+    lap_one = [
+        _frame(1, 0),
+        _frame(1, 1, cue=True, issued=True, obeyed=True),
+        _frame(1, 2),
+    ]
     lap_two = [
-        _frame(2, 0, cue=True, obeyed=False),
-        _frame(2, 1, cue=True, obeyed=True),
-        _frame(2, 2),
+        _frame(2, 0, cue=True, issued=True, obeyed=False),
+        _frame(2, 1),
+        _frame(2, 2, cue=True, issued=True, obeyed=True),
+        _frame(2, 3),
     ]
     no_cues = [_frame(3, 0), _frame(3, 1)]
 
@@ -51,7 +58,7 @@ def test_compliance_is_per_cue_not_a_cumulative_average() -> None:
     assert by_lap[2].cues_issued == 2
     assert by_lap[2].cues_answered == 1
     # A lap with no cue has nothing to fail; it is not 0 % compliant.
-    assert by_lap[3].compliance_pct == 100.0
+    assert by_lap[3].compliance_pct is None
     assert by_lap[3].cues_issued == 0
     # The missed cue makes only its own lap red.
     assert by_lap[1].status == "GREEN"

@@ -3,6 +3,7 @@ import type {
   ReplayFrame,
   StrategyDescriptor,
 } from "@shared/contracts";
+import { formatSigned } from "@/lib/format";
 
 /**
  * Derived energy figures.
@@ -19,7 +20,7 @@ export interface DerivedEnergy {
   energyMarginKwh: number;
   voltageMarginV: number;
   lapBudgetKwh: number;
-  budgetUsedPct: number;
+  budgetUsedPct: number | null;
   projectedFinishKwh: number;
 }
 
@@ -40,12 +41,26 @@ export function deriveEnergy(
     energyMarginKwh: projectedFinishKwh - targetFinishKwh,
     voltageMarginV: frame.voltageV - cutoffVoltageV,
     lapBudgetKwh: budget.lapBudgetKwh,
-    budgetUsedPct: budgetTotalKwh > 0 ? (usedKwh / budgetTotalKwh) * 100 : 0,
+    budgetUsedPct: budgetTotalKwh > 0 ? (usedKwh / budgetTotalKwh) * 100 : null,
     projectedFinishKwh,
   };
 }
 
 export type Tone = "good" | "warn" | "bad" | "neutral";
+
+export function describeBudgetStatus(frame: ReplayFrame, strategy: StrategyDescriptor): string {
+  const deadband = Math.max(0.005, strategy.governor.deadbandKwh);
+  if (Math.abs(frame.budgetDeviationKwh) <= deadband) {
+    if (frame.predictedFinishSocPct < strategy.targetFinishSocPct - 0.5) {
+      return "projection below target";
+    }
+    if (frame.predictedFinishSocPct > strategy.targetFinishSocPct + 0.5) {
+      return "projection above target";
+    }
+    return "within target band";
+  }
+  return frame.budgetDeviationKwh > 0 ? "over energy allowance" : "under energy allowance";
+}
 
 export interface DecisionStage {
   key: string;
@@ -129,7 +144,7 @@ export function buildDecisionStages(
     {
       key: "trigger",
       label: "Energy vs plan",
-      value: `${frame.energyDeficitKwh >= 0 ? "+" : ""}${frame.energyDeficitKwh.toFixed(3)} kWh`,
+      value: formatSigned(frame.energyDeficitKwh, 3, " kWh"),
       hint: `expected ${frame.expectedEnergyKwh.toFixed(2)} kWh by this distance`,
       tone: triggerTone,
     },
@@ -159,5 +174,6 @@ export function buildDecisionStages(
 
 export function metricOrUnavailable(value: number, unit = "", digits = 1): string {
   if (!Number.isFinite(value)) return "Unavailable";
-  return `${value.toFixed(digits)}${unit}`;
+  const rounded = Number(value.toFixed(digits));
+  return `${(rounded === 0 ? 0 : rounded).toFixed(digits)}${unit}`;
 }

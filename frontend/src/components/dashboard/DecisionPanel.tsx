@@ -1,5 +1,6 @@
 import type { ReplayFrame, StrategyDescriptor } from "@shared/contracts";
 import { Panel } from "@/components/primitives/Panel";
+import { describeBudgetStatus } from "@/lib/energy";
 import { formatNumber, formatPercent, formatSigned } from "@/lib/format";
 
 interface DecisionPanelProps {
@@ -35,9 +36,9 @@ export function DecisionPanel({ frame, strategy }: DecisionPanelProps) {
         />
         <Row
           label="Budget deviation"
-          value={formatSigned(frame.budgetDeviationKwh, 3, " kWh")}
-          note={frame.budgetStatus.replace("_", " ").toLowerCase()}
-          tone={frame.budgetDeviationKwh > 0 ? "warn" : "neutral"}
+          value={formatSigned(frame.budgetDeviationKwh, 4, " kWh")}
+          note={describeBudgetStatus(frame, strategy)}
+          tone={frame.budgetStatus === "OVER_BUDGET" ? "warn" : "neutral"}
         />
         <Row
           label="Save mode"
@@ -56,8 +57,8 @@ export function DecisionPanel({ frame, strategy }: DecisionPanelProps) {
       <div className="mt-3 grid grid-cols-4 gap-px border-t border-line pt-3">
         <Live label="Speed" value={formatNumber(frame.speedKmh, 0)} unit="km/h" />
         <Live label="Voltage" value={formatNumber(frame.voltageV, 1)} unit="V" />
-        <Live label="Current" value={formatNumber(frame.currentA, 0)} unit="A" />
-        <Live label="Power" value={formatNumber(frame.powerKw, 1)} unit="kW" />
+        <Live label="Current" value={formatNumber(frame.currentA, 1)} unit="A" />
+        <Live label="V × I power" value={formatNumber(frame.powerViKw, 1)} unit="kW" />
       </div>
 
       <div className="mt-3 space-y-1.5">

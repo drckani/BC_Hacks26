@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from race_engineer.config import REPO_ROOT
 from race_engineer.main import app
-from race_engineer.simulation.runner import REPLAY_SCHEMA
+from race_engineer.simulation.runner import REPLAY_SCHEMA, ReplayRunner
 
 DATASETS = REPO_ROOT / "datasets"
 pytestmark = pytest.mark.skipif(
@@ -70,6 +70,16 @@ def test_replay_is_closed_loop_and_gate_safe(client: TestClient) -> None:
     assert first_cue["mode"] in {"LIFT_COAST", "ENERGY_CRITICAL"}
 
 
+def test_displayed_vi_power_matches_displayed_voltage_and_current(client: TestClient) -> None:
+    bundle = client.get("/api/v1/sessions/lift-coast-benchmark/replay").json()
+    frames = bundle["frames"]
+    assert any(abs(frame["powerKw"] - frame["powerViKw"]) > 1.0 for frame in frames)
+    for frame in frames:
+        expected = round(frame["voltageV"] * frame["currentA"] / 1000.0, 2)
+        assert frame["powerViKw"] == expected
+    assert bundle["summary"]["maxPowerKw"] == round(max(frame["powerKw"] for frame in frames), 2)
+
+
 def test_finish_target_is_the_same_in_descriptor_and_replay(client: TestClient) -> None:
     """One planning target drives the policy, the API and the dashboard."""
     from fsae_strategy import TARGET_FINISH_SOC_PCT
@@ -118,12 +128,48 @@ def test_cue_compliance_counts_each_onset_once(client: TestClient) -> None:
     bundle = client.get("/api/v1/sessions/lift-coast-benchmark/replay").json()
     frames = bundle["frames"]
     summary = bundle["summary"]
-    onsets = [frame["cueObeyed"] for frame in frames if frame["cueObeyed"] is not None]
-    assert summary["cuesIssued"] == len(onsets)
-    assert summary["cuesAnswered"] == sum(1 for value in onsets if value == 1)
-    assert all(value in (0, 1) for value in onsets)
-    expected = 100.0 * summary["cuesAnswered"] / len(onsets) if onsets else 100.0
-    assert abs(summary["compliancePct"] - expected) < 0.11
+    onset_frames = [frame for frame in frames if frame["cueIssued"]]
+    outcomes = [frame["cueObeyed"] for frame in onset_frames if frame["cueObeyed"] is not None]
+    assert summary["cuesIssued"] == len(onset_frames)
+    assert summary["cuesEvaluated"] == len(outcomes)
+    assert summary["cuesAnswered"] == sum(1 for value in outcomes if value == 1)
+    assert all(value in (0, 1) for value in outcomes)
+    expected = 100.0 * summary["cuesAnswered"] / len(outcomes) if outcomes else None
+    assert summary["compliancePct"] == expected
+    assert all(frame["cuesAnswered"] <= frame["cuesEvaluated"] <= frame["cuesIssued"] for frame in frames)
+
+
+def test_compliance_is_unavailable_when_no_cues_were_issued(client: TestClient) -> None:
+    for session_id in ("hid-nominal-push", "hid-noisy"):
+        bundle = client.get(f"/api/v1/sessions/{session_id}/replay").json()
+        assert bundle["summary"]["cuesIssued"] == 0
+        assert bundle["summary"]["compliancePct"] is None
+        assert all(frame["cuesIssued"] == 0 for frame in bundle["frames"])
+        assert all(frame["cuesEvaluated"] == 0 for frame in bundle["frames"])
+        assert all(frame["cuesAnswered"] == 0 for frame in bundle["frames"])
+        assert all(frame["compliancePct"] is None for frame in bundle["frames"])
+        assert all(
+            lap["compliancePct"] is None
+            for lap in bundle["laps"]
+            if lap["cuesEvaluated"] == 0
+        )
+
+
+def test_running_compliance_waits_for_the_driver_response(client: TestClient) -> None:
+    frames = [
+        {"timeS": 0.0, "liftCue": 0, "throttlePct": 80.0},
+        {"timeS": 0.1, "liftCue": 1, "throttlePct": 80.0},
+        {"timeS": 0.2, "liftCue": 1, "throttlePct": 75.0},
+        {"timeS": 0.5, "liftCue": 1, "throttlePct": 40.0},
+    ]
+    ReplayRunner._annotate_compliance(frames)
+    assert frames[1]["cueObeyed"] == 1  # Outcome is retained on the cue onset for lap attribution.
+    assert frames[1]["compliancePct"] is None
+    assert frames[1]["cuesIssued"] == 1
+    assert frames[1]["cuesEvaluated"] == 0
+    assert frames[2]["compliancePct"] is None
+    assert frames[3]["compliancePct"] == 100.0
+    assert frames[3]["cuesEvaluated"] == frames[3]["cuesAnswered"] == 1
 
 
 def test_hid_low_soc_still_cues_with_its_stale_total_distance(

@@ -48,13 +48,15 @@ payload, so they are always synchronised.
   "laps":      [ { "lap": 1, "durationS": 51.2, "energyKwh": 0.19, "liftDutyPct": 6.4,
                    "minVoltageV": 448.1, "minSocPct": 89.4, "averageSpeedKmh": 70.2,
                    "cueTransitions": 2, "complete": true,
-                   "compliancePct": 100.0, "cuesIssued": 1, "cuesAnswered": 1 } ],
+                   "compliancePct": 100.0, "cuesIssued": 1, "cuesEvaluated": 1,
+                   "cuesAnswered": 1 } ],
   "summary":   { "finishSocPct": 6.23, "baselineFinishSocPct": 0.11,
                  "energyKwh": 4.4, "baselineEnergyKwh": 4.71,
                  "minVoltageV": 395.0, "maxPowerKw": 61.4,
                  "liftDutyPct": 7.3, "cueCount": 56,
                  "lapStatusCounts": { "GREEN": 14, "YELLOW": 6, "RED": 2, "PARTIAL": 0 },
-                 "compliancePct": 92.0, "cuesAnswered": 46, "cuesIssued": 50, ... },
+                 "compliancePct": 92.0, "cuesAnswered": 46, "cuesEvaluated": 50,
+                 "cuesIssued": 50, ... },
   "track":     { "lengthM": 994, "points": [...], "zones": [...], "corners": [...] },
   "strategy":  { "version": "1.3.0", "targetFinishSocPct": 13.0, "approachWindowM": [10, 85],
                  "liftBandM": [10, 85], "baseLiftM": 14, "governor": { ... }, ... }
@@ -68,7 +70,9 @@ payload, so they are always synchronised.
 | `timeS` | number | simulated stint time |
 | `lap`, `lapDistanceM`, `totalDistanceM` | number | position |
 | `speedKmh`, `throttlePct`, `brakePct` | number | driver/vehicle state |
-| `socPct`, `voltageV`, `currentA`, `powerKw` | number | electrical state |
+| `socPct`, `voltageV`, `currentA` | number | state of charge and pack telemetry |
+| `powerKw` | number | replay power input used by the judging simulation |
+| `powerViKw` | number | electrical power calculated from displayed voltage × current |
 | `cumEnergyKwh` | number | consumed energy |
 | `predictedFinishSocPct` | number | strategy projection |
 | `mode` | `PUSH \| LIFT_COAST \| ENERGY_CRITICAL` | strategy mode |
@@ -83,8 +87,10 @@ payload, so they are always synchronised.
 | `liftDistanceM`, `remainingLiftM` | number | governor recommendation and coast left at this instant; `saveRequired` is what makes the distance actionable |
 | `energyDeficitKwh`, `expectedEnergyKwh` | number | deviation from plan and the allowance at this distance |
 | `confidencePct` | number | governor confidence **at this frame** |
-| `compliancePct` | number | share of cues answered **up to this frame** (stint-to-date) |
-| `cueObeyed` | `0 \| 1 \| null` | result for the cue that starts on this frame; `null` when no cue starts |
+| `compliancePct` | number or null | share of resolved cue outcomes answered **by this frame**; null until an outcome resolves |
+| `cueIssued` | boolean | true on the frame a new cue begins |
+| `cuesIssued`, `cuesEvaluated`, `cuesAnswered` | number | cumulative issued, resolved, and answered cue counts at this frame |
+| `cueObeyed` | `0 \| 1 \| null` | final result attached to its onset frame for lap attribution; it is retrospective |
 | `nextBrakeAtM` | number | absolute lap distance of the next braking zone |
 
 `session.budget` carries the figures that do not change during the stint:

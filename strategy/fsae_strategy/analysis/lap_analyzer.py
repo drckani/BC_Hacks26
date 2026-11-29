@@ -46,9 +46,10 @@ class LapSample:
     lift_distance_m: float = 0.0
     dist_to_next_brake_m: float = 0.0
     expected_energy_kwh: float = 0.0
-    compliance_pct: float = 100.0
+    compliance_pct: float | None = None
     #: Result for the cue that started on this frame (None when no cue starts).
     cue_obeyed: bool | None = None
+    cue_issued: bool = False
     mode: str = "PUSH"
 
 
@@ -69,8 +70,9 @@ class LapSummary:
     lift_events: int = 0
     brake_events: int = 0
     strategy_changes: int = 0
-    compliance_pct: float = 100.0
+    compliance_pct: float | None = None
     cues_issued: int = 0
+    cues_evaluated: int = 0
     cues_answered: int = 0
     delta_target_kwh: float = 0.0
     status: str = "GREEN"
@@ -93,8 +95,9 @@ class LapSummary:
             "liftEvents": self.lift_events,
             "brakeEvents": self.brake_events,
             "strategyChanges": self.strategy_changes,
-            "compliancePct": round(self.compliance_pct, 1),
+            "compliancePct": round(self.compliance_pct, 1) if self.compliance_pct is not None else None,
             "cuesIssued": self.cues_issued,
+            "cuesEvaluated": self.cues_evaluated,
             "cuesAnswered": self.cues_answered,
             "deltaTargetKwh": round(self.delta_target_kwh, 4),
             "status": self.status,
@@ -149,9 +152,10 @@ class LapAnalyzer:
             # lap down with it.
             cue_results = [row.cue_obeyed for row in rows if row.cue_obeyed is not None]
             cues_answered = sum(1 for result in cue_results if result)
-            cues_issued = len(cue_results)
+            cues_issued = sum(1 for row in rows if row.cue_issued)
+            cues_evaluated = len(cue_results)
             compliance = (
-                100.0 * cues_answered / cues_issued if cues_issued else 100.0
+                100.0 * cues_answered / cues_evaluated if cues_evaluated else None
             )
             complete = distance >= 0.85 * LAP_LENGTH_M
             summaries.append(
@@ -177,9 +181,10 @@ class LapAnalyzer:
                     strategy_changes=strategy_changes,
                     compliance_pct=compliance,
                     cues_issued=cues_issued,
+                    cues_evaluated=cues_evaluated,
                     cues_answered=cues_answered,
                     delta_target_kwh=delta_target,
-                    status=self._status(complete, delta_target, compliance),
+                    status=self._status(complete, delta_target, compliance if compliance is not None else 100.0),
                     lift_timeline=tuple(timeline),
                 )
             )

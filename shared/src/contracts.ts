@@ -85,7 +85,10 @@ export interface ReplayFrame {
   socPct: number;
   voltageV: number;
   currentA: number;
+  /** Replay DC power input used by the judging simulation; not V × I power. */
   powerKw: number;
+  /** Electrical power calculated from the voltage and current shown in this frame. */
+  powerViKw: number;
   cumEnergyKwh: number;
   predictedFinishSocPct: number;
   mode: StrategyMode;
@@ -121,8 +124,13 @@ export interface ReplayFrame {
   expectedEnergyKwh: number;
   /** Confidence of the adaptive governor in its own projection (%). */
   confidencePct: number;
-  /** Share of issued cues the recorded driver had answered by this frame (%). */
-  compliancePct: number;
+  /** Share of resolved cue outcomes answered by this frame; null before any outcome resolves. */
+  compliancePct: number | null;
+  /** Cue outcomes whose response window has closed by this frame. */
+  cuesEvaluated: number;
+  cuesIssued: number;
+  cuesAnswered: number;
+  cueIssued: boolean;
   /** Result of the cue that started on this frame; null when no cue starts. */
   cueObeyed: 0 | 1 | null;
   /** Absolute lap distance of the upcoming braking zone (metres). */
@@ -217,8 +225,9 @@ export interface LapSummary {
   liftEvents: number;
   brakeEvents: number;
   strategyChanges: number;
-  compliancePct: number;
+  compliancePct: number | null;
   cuesIssued: number;
+  cuesEvaluated: number;
   cuesAnswered: number;
   deltaTargetKwh: number;
   status: LapStatus;
@@ -276,8 +285,9 @@ export interface ReplaySummary {
   averagePaceKmh: number;
   /** Every lap is in exactly one bucket; the four counts sum to lapCount. */
   lapStatusCounts: Record<LapStatus, number>;
-  /** Stint-level cue compliance (answered cues / issued cues). */
-  compliancePct: number;
+  /** Stint compliance (answered / evaluated outcomes); null when none were evaluated. */
+  compliancePct: number | null;
+  cuesEvaluated: number;
   cuesAnswered: number;
   cuesIssued: number;
 }

@@ -21,14 +21,21 @@ interface TelemetryChartsProps {
 
 type SeriesKey = keyof Pick<
   ReplayFrame,
-  "socPct" | "baselineSocPct" | "voltageV" | "baselineVoltageV" | "currentA" | "powerKw" | "cumEnergyKwh"
+  | "socPct"
+  | "baselineSocPct"
+  | "voltageV"
+  | "baselineVoltageV"
+  | "currentA"
+  | "powerKw"
+  | "powerViKw"
+  | "cumEnergyKwh"
 >;
 
 interface Channel {
   title: string;
   unit: string;
   series: { key: SeriesKey; label: string; color: string; dashed?: boolean }[];
-  domain: [number, number];
+  domain: [number | "auto", number | "auto"];
   reference?: { value: number; label: string; color: string };
   current: string;
 }
@@ -69,16 +76,19 @@ export function TelemetryCharts({ data, cursorS, cutoffVoltageV, reserveSocPct }
       title: "DC bus current",
       unit: "A",
       series: [{ key: "currentA", label: "Current", color: "var(--color-violet)" }],
-      domain: [0, 260],
-      current: `${formatNumber(latest.currentA, 0)} A`,
+      domain: ["auto", "auto"],
+      current: `${formatNumber(latest.currentA, 1)} A`,
     },
     {
-      title: "DC bus power",
+      title: "DC bus power (V × I)",
       unit: "kW",
-      series: [{ key: "powerKw", label: "Power", color: "var(--color-accent)" }],
-      domain: [0, 80],
+      series: [
+        { key: "powerViKw", label: "V × I", color: "var(--color-accent)" },
+        { key: "powerKw", label: "Replay input", color: "var(--color-ink-faint)", dashed: true },
+      ],
+      domain: ["auto", "auto"],
       reference: { value: 75, label: "limit", color: "var(--color-critical)" },
-      current: `${formatNumber(latest.powerKw, 1)} kW`,
+      current: `${formatNumber(latest.powerViKw, 1)} kW`,
     },
   ];
 

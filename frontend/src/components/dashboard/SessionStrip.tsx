@@ -48,9 +48,9 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
         tone={delta <= 3 ? "good" : "warn"}
       />
       <Metric
-        label="Max DC power"
+        label="Peak replay power"
         value={`${formatNumber(summary.maxPowerKw, 1)} kW`}
-        note={`limit ${formatNumber(strategy.limits.maxDcPowerKw, 0)} kW`}
+        note={`replay simulation · limit ${formatNumber(strategy.limits.maxDcPowerKw, 0)} kW`}
       />
       <Metric
         label="Final strategy confidence"
@@ -60,9 +60,9 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
       />
       <Metric
         label="Stint cue compliance"
-        value={formatPercent(summary.compliancePct, 0)}
-        note={`${summary.cuesAnswered}/${summary.cuesIssued} cues answered`}
-        tone={summary.compliancePct >= 80 ? "good" : "warn"}
+        value={summary.cuesEvaluated > 0 ? formatPercent(summary.compliancePct ?? 0, 0) : "N/A"}
+        note={summary.cuesIssued === 0 ? "no cues issued" : `${summary.cuesAnswered}/${summary.cuesEvaluated} evaluated · ${summary.cuesIssued} issued`}
+        tone={summary.cuesEvaluated > 0 ? (summary.compliancePct ?? 0) >= 80 ? "good" : "warn" : "neutral"}
       />
       <Metric
         label="Finish verdict"

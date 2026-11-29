@@ -64,6 +64,11 @@ records voltage from the requested power. That is why the dashboard's energy and
 finish SoC match `test.py` for the five stints instead of drifting into a
 separate illustrative model.
 
+The replay keeps that judging input as `powerKw` and also publishes `powerViKw`,
+calculated from the rounded voltage and current shown in the same frame. The
+telemetry chart displays both channels so source-data disagreement is visible;
+it does not imply that the judging input and the sensor product are identical.
+
 ### Replay pipeline
 
 1. Load and clean the dataset once (cached per session).

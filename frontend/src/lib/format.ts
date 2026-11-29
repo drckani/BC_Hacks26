@@ -17,16 +17,22 @@ export function formatSigned(value: number, digits = 1, unit = ""): string {
   // fake zero. The API contract check catches whole-payload mismatches; this
   // guard keeps one absent number from blanking the cockpit.
   if (!Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(digits)}${unit}`;
+  const rounded = Number(value.toFixed(digits));
+  const normalized = rounded === 0 ? 0 : rounded;
+  const sign = normalized > 0 ? "+" : "";
+  return `${sign}${normalized.toFixed(digits)}${unit}`;
 }
 
 export function formatValue(value: number, digits = 1, unit = ""): string {
-  return Number.isFinite(value) ? `${value.toFixed(digits)}${unit}` : "—";
+  if (!Number.isFinite(value)) return "—";
+  const rounded = Number(value.toFixed(digits));
+  return `${(rounded === 0 ? 0 : rounded).toFixed(digits)}${unit}`;
 }
 
 export function formatNumber(value: number, digits = 1): string {
-  return Number.isFinite(value) ? value.toFixed(digits) : "--";
+  if (!Number.isFinite(value)) return "--";
+  const rounded = Number(value.toFixed(digits));
+  return (rounded === 0 ? 0 : rounded).toFixed(digits);
 }
 
 export function formatDistance(meters: number): string {
@@ -36,7 +42,9 @@ export function formatDistance(meters: number): string {
 }
 
 export function formatPercent(value: number, digits = 1): string {
-  return Number.isFinite(value) ? `${value.toFixed(digits)}%` : "—";
+  if (!Number.isFinite(value)) return "—";
+  const rounded = Number(value.toFixed(digits));
+  return `${(rounded === 0 ? 0 : rounded).toFixed(digits)}%`;
 }
 
 export function clamp(value: number, low: number, high: number): number {

@@ -75,7 +75,7 @@ function normaliseSchema2(bundle: ReplayBundle): ReplayBundle {
  * JSON but missing these, which used to surface as `undefined.toFixed` and a
  * blank screen. Failing here names the real problem instead.
  */
-const REPLAY_SCHEMA = 3;
+const REPLAY_SCHEMA = 4;
 
 const REQUIRED_FRAME_FIELDS = [
   "lapsRemaining",
@@ -95,6 +95,11 @@ const REQUIRED_FRAME_FIELDS = [
   "energyPerLapKwh",
   "learningStatus",
   "cueObeyed",
+  "cueIssued",
+  "powerViKw",
+  "cuesIssued",
+  "cuesEvaluated",
+  "cuesAnswered",
 ] as const;
 
 function apiOrigin(): string {

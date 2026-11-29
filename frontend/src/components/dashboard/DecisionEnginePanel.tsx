@@ -59,8 +59,8 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
           </span>
         </span>
         <span>
-          {frame.canFinish ? "Can finish" : "Cannot finish on plan"} · remaining{" "}
-          <span className="tabular text-ink">{frame.remainingBudgetKwh.toFixed(2)} kWh</span>
+          {frame.canFinish ? "Can finish" : "Cannot finish"} · target budget left{" "}
+          <span className="tabular text-ink">{formatValue(frame.remainingBudgetKwh, 2, " kWh")}</span>
         </span>
       </div>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] md:items-stretch md:gap-1.5">
@@ -107,7 +107,12 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
             confidence at cursor <span className="tabular text-ink">{formatPercent(frame.confidencePct, 0)}</span>
           </span>
           <span>
-            cue compliance to date <span className="tabular text-ink">{formatPercent(frame.compliancePct, 0)}</span>
+            cue compliance to date{" "}
+            <span className="tabular text-ink">
+              {frame.cuesEvaluated > 0
+                ? `${formatPercent(frame.compliancePct ?? 0, 0)} (${frame.cuesAnswered}/${frame.cuesEvaluated} evaluated)`
+                : frame.cuesIssued > 0 ? "pending response window" : "N/A — no cues issued"}
+            </span>
           </span>
         </div>
       </div>

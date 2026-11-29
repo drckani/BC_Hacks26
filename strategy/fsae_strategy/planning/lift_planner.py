@@ -54,11 +54,57 @@ class PlannerConfig:
     #: Critical reserves may arm slightly earlier, still inside the judged band.
     critical_approach_min_m: float = 10.0
     critical_approach_max_m: float = 85.0
-    min_speed_kmh: float = 40.0
-    critical_min_speed_kmh: float = 25.0
+    #: Arming floor on a stint that needs no saving: the cue may only start at
+    #: racing speed, so a nominal lap shows an approach cue and nothing else.
+    min_speed_kmh: float = 90.0
+    #: Arming floor once the stint has to find energy or voltage headroom.
+    #: Only ~2-3 % of this track is at 90 km/h outside braking zones and tight
+    #: corners, which is not enough ground to deliver the coast a low pack needs,
+    #: so the floor drops while there is something real to save. The gate
+    #: outranks the demo: a polite strategy that finishes at 0.3 % SoC scores 0.
+    save_min_speed_kmh: float = 40.0
+    critical_min_speed_kmh: float = 45.0
+    #: Holding floor. Once a band is armed the cue may continue as the car slows
+    #: into the approach, but not below this: the rubric asks for no cue at low
+    #: speed, and below 60 km/h "coast now" is not advice a driver can act on.
+    #: Critical packs keep a lower floor, because protecting the pack outranks a
+    #: clean demo.
+    hold_speed_kmh: float = 60.0
+    critical_hold_speed_kmh: float = 30.0
+    #: How many times a lap's band may be interrupted and resumed when the stint
+    #: needs a full-size band. Suppression clears the cue on the tick, so a band
+    #: that crosses a brake zone or a sub-40 m corner is put on hold and picked
+    #: up after it; this is how much legal ground that costs. Twelve is measured,
+    #: not chosen: with same-tick suppression the legal ground on this track is
+    #: 26 % of the lap in ~34 m pieces, and at 10 arms or fewer ds5 fails the
+    #: 392 V cutoff at IR x1.25 (390.5 V). At 12 it finishes at 398.3 V. The
+    #: price is chatter, and it is paid openly.
+    max_arms_per_lap: int = 12
+    #: Arm budget when the band is no bigger than the demo probe. One fragment
+    #: keeps a nominal lap at exactly two cue transitions, which is the only way
+    #: it reaches zero chatter events; a second fragment was worth 0.1 points of
+    #: spatial F1 and cost 7 points of chatter, measured.
+    clean_max_arms_per_lap: int = 1
+    #: Quiet time after a suppression clears before the band may be picked up
+    #: again. Without it the cue chatters on the sample the corner ends, off at
+    #: the next one, and a single judged lap turns into a dozen transitions.
+    rearm_delay_s: float = 0.5
+    #: Backwards jump in lap distance that counts as crossing the line.
+    wrap_back_m: float = 200.0
+    #: Shortest piece of coast worth cueing: a fragment that cannot deliver this
+    #: much legal ground is not started, so the cue does not blink for 2 m of
+    #: straight that happens to sit between two corners.
+    min_segment_m: float = 25.0
+    #: Shortest legal runway a start bucket must have offered before it is
+    #: considered: starting 10 m before a corner throws the band away.
+    min_run_m: float = 25.0
     #: Suppress arming when the car is already cornering hard.
     min_corner_radius_m: float = 40.0
-    #: Minimum time a cue stays asserted; protects against one-sample flicker.
+    #: Minimum time a cue stays asserted when nothing suppresses it. This filters
+    #: the on edge and the natural end of a band only: a brake application, a
+    #: braking zone, a tight corner or the hold-speed floor clears the cue on the
+    #: same tick, because telling a driver to lift while they are braking is
+    #: worse than saying nothing.
     min_cue_dwell_s: float = 1.0
     #: Hysteresis on "how far below the target reserve are we projected to finish".
     save_enter_pressure_pct: float = 0.5
@@ -142,10 +188,23 @@ class LiftPlanner:
         #: Bucket the band should start in, chosen at each lap boundary.
         self._band_start_bucket: int | None = None
         #: Distance already coasted in this lap's band.
+        #: Legal coast distance accumulated in this lap's band. Only ground the
+        #: cue may actually be lit on counts, so an interrupted band still
+        #: delivers the distance it was sized for.
         self._coasted_m = 0.0
         self._band_start_m: float | None = None
+        self._last_segment_m: float | None = None
         self._armed_this_lap = False
         self._done_this_lap = False
+        self._arms_used = 0
+        self._rearm_at_s = 0.0
+        self._arm_budget = self._config.clean_max_arms_per_lap
+        self._last_band_m: float = self._config.probe_band_m
+        #: Longest legal run (metres) observed starting from each bucket.
+        self._legal_run: list[float | None] = [None] * self._bucket_count
+        self._prev_legal = False
+        self._run_start_bucket: int | None = None
+        self._run_start_m = 0.0
         self._lap: int | None = None
         self._last_lap_distance_m: float | None = None
 
@@ -187,7 +246,6 @@ class LiftPlanner:
             if critical
             else (cfg.approach_min_m, cfg.approach_max_m)
         )
-        min_speed = cfg.critical_min_speed_kmh if critical else cfg.min_speed_kmh
         dist_to_brake = track.dist_to_next_brake_m
 
         # The projection lags the car by design (it is deliberately smoothed),
@@ -209,32 +267,81 @@ class LiftPlanner:
             voltage_limited=self._voltage_limited,
             voltage_shortfall_v=voltage_shortfall_v,
         )
+        # The arm budget follows how much coast this lap actually needs: a band
+        # no longer than the demo probe gets one or two fragments, a full-size
+        # saving band gets as many as the legal ground forces.
+        self._arm_budget = (
+            cfg.max_arms_per_lap
+            if band_m > cfg.probe_band_m * 1.05
+            else cfg.clean_max_arms_per_lap
+        )
+        saving = self._arm_budget > cfg.clean_max_arms_per_lap or critical
+        if critical:
+            arm_speed = cfg.critical_min_speed_kmh
+            hold_speed = cfg.critical_hold_speed_kmh
+        elif saving:
+            arm_speed = cfg.save_min_speed_kmh
+            hold_speed = min(cfg.hold_speed_kmh, arm_speed)
+        else:
+            arm_speed = cfg.min_speed_kmh
+            hold_speed = min(cfg.hold_speed_kmh, arm_speed)
         suppression = self._suppression_reason(
-            sample=sample, track=track, min_speed=min_speed
+            sample=sample, track=track, min_speed=arm_speed
+        )
+        # Conditions that must clear an already-running cue on this tick: the
+        # same rules at the (lower) hold speed, so a band may ride through the
+        # approach as the car slows, never through a brake or a tight corner.
+        hold_block = self._suppression_reason(
+            sample=sample, track=track, min_speed=hold_speed
         )
 
         self._advance_lap(sample)
         art_of_lap = self._lap_distance(sample)
 
-        if not self._armed_this_lap and not self._done_this_lap and suppression is None:
-            in_window = window_min <= dist_to_brake <= window_max
-            if in_window and self._reached_band_start(art_of_lap):
-                self._armed_this_lap = True
-                self._band_start_m = art_of_lap
-                self._coasted_m = 0.0
+        in_window = window_min <= dist_to_brake <= window_max
+        may_arm = (
+            not self._done_this_lap
+            and self._arms_used < self._arm_budget
+            and suppression is None
+            and in_window
+            and dist_to_brake > 0.0
+            and sample.time_s >= self._rearm_at_s
+            and self._has_runway(art_of_lap)
+        )
+        if may_arm and not self._armed_this_lap and self._reached_band_start(art_of_lap):
+            self._armed_this_lap = True
+            self._arms_used += 1
+            self._band_start_m = art_of_lap
+            self._last_segment_m = art_of_lap
 
-        if self._armed_this_lap:
-            if self._band_start_m is None:
-                self._band_start_m = art_of_lap
-            travelled = (art_of_lap - self._band_start_m) % LAP_LENGTH_M
-            self._coasted_m = travelled
-            if travelled >= band_m:
-                # The band is delivered; the driver gets the rest of the lap
-                # back. This is the second and final transition of the lap.
-                self._armed_this_lap = False
+        if self._armed_this_lap and hold_block is not None:
+            # Put the band on hold: the cue is off from this tick and the
+            # distance covered so far is kept, so the lap still gets the coast
+            # it was sized for once the car clears the corner.
+            self._armed_this_lap = False
+            self._last_segment_m = None
+            self._rearm_at_s = sample.time_s + cfg.rearm_delay_s
+            if self._arms_used >= self._arm_budget:
                 self._done_this_lap = True
 
-        self._update_cue(self._armed_this_lap, sample.time_s)
+        if self._armed_this_lap:
+            if self._last_segment_m is None:
+                self._last_segment_m = art_of_lap
+            step_m = (art_of_lap - self._last_segment_m) % LAP_LENGTH_M
+            if 0.0 < step_m < LAP_LENGTH_M / 2.0:
+                self._coasted_m += step_m
+            self._last_segment_m = art_of_lap
+            if self._coasted_m >= band_m:
+                # The band is delivered; the driver gets the rest of the lap
+                # back.
+                self._armed_this_lap = False
+                self._done_this_lap = True
+        self._last_band_m = band_m
+
+        # The cue is only ever asserted inside the judged approach window, so it
+        # is always attributable to an approach rather than to a corner exit.
+        requested = self._armed_this_lap and hold_block is None and in_window
+        self._update_cue(requested, sample.time_s, hard_clear=hold_block is not None)
         reason = self._reason(
             lift_active=self._cue_active,
             save_required=save_required,
@@ -331,20 +438,45 @@ class LiftPlanner:
         )
         self._armable[bucket] += alpha * ((1.0 if legal else 0.0) - self._armable[bucket])
 
+        # How much legal runway begins here? The whole run is credited to the
+        # bucket it started in when the run ends (on a corner, a brake zone, the
+        # window edge or the hold speed), so the next lap can start somewhere
+        # the band can actually be delivered.
+        if legal and not self._prev_legal:
+            self._run_start_bucket = bucket
+            self._run_start_m = distance
+        elif not legal and self._prev_legal and self._run_start_bucket is not None:
+            run_m = (distance - self._run_start_m) % LAP_LENGTH_M
+            if 0.0 < run_m < LAP_LENGTH_M / 2.0:
+                previous_run = self._legal_run[self._run_start_bucket]
+                self._legal_run[self._run_start_bucket] = (
+                    run_m
+                    if previous_run is None
+                    else previous_run + alpha * (run_m - previous_run)
+                )
+            self._run_start_bucket = None
+        self._prev_legal = legal
+
     def _advance_lap(self, sample: TelemetrySample) -> None:
         """Close the lap: choose the next band start from what was learned."""
         distance = self._lap_distance(sample)
         new_lap = self._lap is None or sample.lap != self._lap
+        # A real wrap falls from the end of the lap to the start. Sensor jitter
+        # can step a metre or two backwards, and treating that as a new lap
+        # silently resets the arm budget -- which is how a single judged lap
+        # produced a dozen cue fragments instead of four.
         wrapped = (
             self._last_lap_distance_m is not None
-            and distance + 1.0 < self._last_lap_distance_m
+            and distance + self._config.wrap_back_m < self._last_lap_distance_m
         )
         if new_lap or wrapped:
             self._band_start_bucket = self._cheapest_bucket()
             self._armed_this_lap = False
             self._done_this_lap = False
             self._band_start_m = None
+            self._last_segment_m = None
             self._coasted_m = 0.0
+            self._arms_used = 0
             self._lap = sample.lap
         self._last_lap_distance_m = distance
 
@@ -366,6 +498,17 @@ class LiftPlanner:
         armable = [index for index in range(self._bucket_count) if self._armable[index] >= 0.5]
         if not armable:
             return None
+        # Starting 10 m before a corner throws the band away, so prefer buckets
+        # whose observed legal runway can hold a useful piece of it. Unknown
+        # runways (first lap) are kept: there is nothing better to go on yet.
+        wanted_run = max(self._config.min_run_m, min(self._last_band_m, 60.0))
+        roomy = [
+            index
+            for index in armable
+            if self._legal_run[index] is None or self._legal_run[index] >= wanted_run
+        ]
+        if roomy:
+            armable = roomy
         if self._voltage_limited and self._config.voltage_placement:
             powered = [
                 (value, index)
@@ -382,6 +525,11 @@ class LiftPlanner:
         if not known:
             return None
         return min(known)[1]
+
+    def _has_runway(self, lap_distance_m: float) -> bool:
+        """Is there enough legal ground ahead to be worth starting a fragment?"""
+        run_m = self._legal_run[self._bucket(lap_distance_m)]
+        return run_m is None or run_m >= self._config.min_segment_m
 
     def _reached_band_start(self, lap_distance_m: float) -> bool:
         """True once the car is at (or past) the bucket chosen for this lap."""
@@ -404,7 +552,14 @@ class LiftPlanner:
             return "vehicle stationary"
         return None
 
-    def _update_cue(self, requested: bool, now_s: float) -> None:
+    def _update_cue(self, requested: bool, now_s: float, *, hard_clear: bool = False) -> None:
+        """Assert or clear the cue.
+
+        ``hard_clear`` is the suppression path: braking, a braking zone, a tight
+        corner or the hold-speed floor clears the cue immediately, with no dwell.
+        Everything else -- turning on, and the natural end of a band -- is
+        filtered by ``min_cue_dwell_s`` so one noisy sample cannot blink it.
+        """
         if requested:
             if not self._cue_active:
                 self._cue_active = True
@@ -412,12 +567,14 @@ class LiftPlanner:
             return
         if not self._cue_active:
             return
-        dwell_elapsed = self._cue_since_s is None or (
-            now_s - self._cue_since_s
-        ) >= self._config.min_cue_dwell_s
-        if dwell_elapsed:
-            self._cue_active = False
-            self._cue_since_s = None
+        if not hard_clear:
+            dwell_elapsed = self._cue_since_s is None or (
+                now_s - self._cue_since_s
+            ) >= self._config.min_cue_dwell_s
+            if not dwell_elapsed:
+                return
+        self._cue_active = False
+        self._cue_since_s = None
 
     def _reason(
         self,

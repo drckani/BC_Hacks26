@@ -119,9 +119,20 @@ Now:
 | noisy packet (`status: fault`) | off, and the health line names the field |
 
 The cue now exists at every braking zone rather than once per lap, with the lift
-point scaled by how hard the stop is and how much energy is left. The judged
-result: **zero** cue samples on the brakes and **zero** inside sub-40 m corners
-across all three HID files (`scripts/hid_replay_check.py`).
+point scaled by how hard the stop is and how much energy is left. It is latched
+when an approach begins, given once per approach, and never re-lit within a
+second of the previous one: that is what stops the bar reading as a strobe.
+
+Measured across all three HID files (`scripts/hid_replay_check.py`):
+
+| file | cue samples | runs | transitions | on brakes | in <40 m corners |
+| --- | --- | --- | --- | --- | --- |
+| hid_test_1_nominal_push | 9 | 6 | 12 | 0 | 0 |
+| hid_test_2_low_soc_sag | 77 | 28 | 56 | 0 | 0 |
+| hid_test_3_noisy_chatter | 4 | 3 | 6 | 0 | 0 |
+
+Every cue is two transitions, i.e. one cue per braking zone and no re-lighting;
+`hid_test_2` was 74 transitions in 37 blips before the latching change.
 
 ### Live judging
 

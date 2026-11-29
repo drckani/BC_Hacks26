@@ -177,30 +177,35 @@ scenarios clear every hard gate:
 
 | Scenario | Baseline | Now | Delta | End SoC | Min V | Chatter |
 |---|---:|---:|---:|---:|---:|---:|
-| ds1_unmanaged | 33.67 | **41.06** | +7.39 | 30.0 % | 440 V | 249 -> 434 |
-| ds2_lift_coast | 78.00 | **75.23** | -2.77 | 29.8 % | 438 V | 0 -> 64 |
-| ds3_hard_push | 60.79 | **60.41** | -0.38 | 42.2 % | 460 V | 108 -> 256 |
-| ds4_noisy_ir | 78.00 | **75.23** | -2.77 | 29.8 % | 423 V | 0 -> 64 |
-| ds5_time_optimal | 49.43 | **50.06** | +0.63 | 10.9 % | 410 V | 214 -> 505 |
-| **Weighted mean** | **60.47** | **60.75** | **+0.28** | | | |
+| ds1_unmanaged | 33.67 | **47.39** | +13.72 | 16.1 % | 426 V | 249 -> 301 |
+| ds2_lift_coast | 78.00 | **70.62** | -7.38 | 29.8 % | 438 V | 0 -> 249 |
+| ds3_hard_push | 60.79 | **70.78** | +9.99 | 33.1 % | 451 V | 108 -> 279 |
+| ds4_noisy_ir | 78.00 | **70.62** | -7.38 | 29.8 % | 423 V | 0 -> 249 |
+| ds5_time_optimal | 49.43 | **45.67** | -3.76 | 10.1 % | 408 V | 214 -> 335 |
+| **Weighted mean** | **60.47** | **61.44** | **+0.97** | | | |
 
 All five scenarios clear every gate, at nominal pack resistance and at x1.25
 (`scripts/stress_ir_sweep.py`). The cue is now a lift point before **every**
 braking zone, which is what the rubric and the product ask for and what costs the
 chatter score: a cue per zone is two transitions, and the harness resets its
-counter only on the 4.5 % of the lap more than 90 m from a brake. The trade is
-written up in [docs/strategy.md](docs/strategy.md).
+counter only on the 4.5 % of the lap more than 90 m from a brake, so per-zone
+cueing is capped at zero on the 8-point anti-chatter term. That is roughly six
+to seven points per nominal stint and it is the price of the cue the judges
+actually grade. The trade, and the energy sizing behind each lift, are written
+up in [docs/strategy.md](docs/strategy.md); the requirement-by-requirement
+verification is in [docs/judging-readiness.md](docs/judging-readiness.md).
 
 What produced it, measured rather than assumed:
 
 - **A lift point before every braking zone.** `dist_to_next_brake_m` counts down
   to the next zone and 94 % of the lap sits inside some 10-85 m approach, so the
-  planner computes a lift point per approach from speed over reference plus the
-  energy/voltage pressure, and clears it on the tick anything suppresses it. The
-  chatter counter still resets only where the next brake is more than 90 m away
-  (4.5 % of the lap), so per-zone cueing cannot reach zero chatter: it costs
-  roughly six of the 85 points on the stints that are coasting hard. That trade
-  was made deliberately, in favour of a cue the judges can use.
+  planner latches a lift point per approach: `14 m + 0.12 m per km/h over
+  reference + the share of this lap's coast budget the approach can still
+  spend`. The budget is sized from energy - outstanding kWh divided by laps
+  left, divided by the kWh the car burns per metre - so a 0.3 kWh deficit over
+  17 laps is ~18 m of coasting, not 18 m at all fifteen corners. Each approach
+  gets one cue: it is not re-lit inside the same approach, and never within a
+  second of the last one ending.
 - **Band placed where coasting is cheapest.** The same 80 m costs 3.7 s on the
   lightest-throttle approach and 12.8 s on the hardest, so the planner learns the
   per-25 m throttle the driver uses and only nominates start points that are

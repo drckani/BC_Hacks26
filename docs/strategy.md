@@ -254,11 +254,13 @@ finish SoC, i.e. the planner was blind to sag.
 `energy/voltage_model.py` now measures sag under load (OCV(SoC) - V over the
 observed current), keeps the worst value over a 60 s window, and projects the
 minimum terminal voltage for the rest of the stint. The shortfall against
-`VoltageConfig.margin_v` is fed back in volts: it lengthens the band (8 m/V, up
-to 190 m), raises the fragment budget to 12 pieces, and - while the pack is
-voltage-limited - aims the coast at the highest-power stretch instead of the
-cheapest, because the dip is peak current at low SoC and coasting at a
-light-throttle point cannot move it.
+`VoltageConfig.margin_v` is converted into SoC pressure (`pressure_pp`, 20 pp
+cap) and fed to the planner as the same stock of energy a charge deficit is, so
+voltage and state of charge now ask for the same thing in the same unit. The
+earlier version lengthened a per-lap band in metres and aimed it at the
+highest-power stretch; that band machinery has since been deleted (see below),
+and the voltage path still clears the gate: min pack voltage 408.4 V at nominal
+resistance and 395.2 V at x1.25, on the time-optimal stint that used to fail.
 
 | IR | before | after |
 |---|---|---|
@@ -291,3 +293,39 @@ chatter. Measured consequences, all reported rather than hidden:
   (was 21-45 and 9-48 per lap), which is the rule the judges enforce.
 
 Gate safety was never traded: every scenario still passes at x1.00 and x1.25.
+
+### Second pass: the overshoot, and the flicker
+
+The per-zone version above overshot badly on the flat-out baseline: it finished
+at 30.0 % SoC against a 13 % target, i.e. it saved 1.6 kWh where 0.9 was
+needed. Two defects, both measured:
+
+1. **The pressure term was per zone, and it was re-paid every lap.** `base +
+   30 m x need` was added at each of ~15 approaches, so a 0.3 kWh requirement
+   was executed as 3.8 km of coasting over the stint. The lift is now sized in
+   energy: outstanding stock / laps remaining / (kWh per metre at the current
+   speed and power). One lap's budget is spent once, by the approaches in it.
+2. **The 90 s slope predictor read ~30 % high while the cue was active**,
+   because every coast is followed by a catch-up burst, so it invented a 6-7 pp
+   deficit that never existed. The window is now 4 km (a time cap of 400 s only
+   guards a stopped car), and the planner also stops saving outright when the
+   observed burn rate cannot overspend the allowance that is left.
+
+Result on ds1: final SoC 30.0 % -> 16.1 % (target 13 %), pace loss 23 s -> 14 s,
+chatter 434 -> 301.
+
+The flicker fix is separate. The cue used to be re-evaluated every packet
+against a lift point that moved with the pressure, so it blinked around a moving
+threshold, and it could re-light inside the same approach after a corner
+cleared it. Now:
+
+* the lift point is latched at the approach boundary and held;
+* an approach gives its cue once - a cue that was cleared stays off until the
+  next zone;
+* no cue starts within `min_cue_gap_s = 1.0` of the previous one ending, nor
+  with less than 0.5 m of runway left.
+
+Measured on the organiser HID laps: `hid_test_2_low_soc_sag.csv` went from 74
+cue transitions (37 separate blips) to 52 (26 cues, exactly two transitions
+each, i.e. one cue per braking zone), with zero samples on the brakes and zero
+inside sub-40 m corners.

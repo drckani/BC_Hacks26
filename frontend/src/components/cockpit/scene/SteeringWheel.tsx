@@ -8,11 +8,11 @@ import { clamp } from "@/lib/format";
 /**
  * The wheel from the reference photograph: a flat-bottomed carbon face plate
  * with two oval cut-outs, suede grips and shoulders, a shift-light strip over
- * the display, the driver's display in the middle, a yellow cue lamp above the
+ * the display, the driver's display in the middle, a purple cue lamp above the
  * red button on the left, PIT and RADIO on the right, and numbered REGEN and
  * MAP rotaries underneath.
  *
- * The cue lamp is that yellow LED and nothing else: it blinks when the lift
+ * The cue lamp is that purple LED and nothing else: it blinks when the lift
  * point arrives and goes out the instant the brakes are used.
  *
  * No hands: they cost draw calls and sat exactly where the driver needs to
@@ -28,8 +28,8 @@ const WHEELBASE_M = 1.6;
 const STEER_RATIO = 10;
 const MAX_STEER_RAD = 1.1;
 
-const LAMP_ON = new THREE.Color("#ffc21f");
-const LAMP_OFF = new THREE.Color("#2a2412");
+const LAMP_ON = new THREE.Color("#a855f7");
+const LAMP_OFF = new THREE.Color("#241432");
 
 /** Strategy mode as the driver sees it, from the strategy's own verdict. */
 function driverMode(frame: ReplayFrame): DriverMode {
@@ -134,7 +134,7 @@ export function SteeringWheel({
     const dt = Math.min(delta, 0.05);
     const elapsed = state.clock.elapsedTime;
 
-    // Cue lamp: the yellow LED above the red button flashes for as long as the
+    // Cue lamp: the purple LED above the red button flashes for as long as the
     // lift cue is up, and is dark otherwise. The period comes from the strategy
     // when it publishes one, so the lamp and the on-screen cue breathe together.
     if (lamp.current) {

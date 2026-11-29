@@ -135,7 +135,7 @@ export function buildDecisionStages(
     },
     {
       key: "projection",
-      label: "Projected finish",
+      label: "Projected finish (now)",
       value: `${projected.toFixed(1)}%`,
       hint: `target ${target.toFixed(1)}% · reserve floor ${budget.reserveFloorPct.toFixed(1)}%`,
       tone: projectedTone,

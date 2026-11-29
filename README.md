@@ -1,8 +1,8 @@
-# Race Engineer — FSAE EV
+# VOLT — FSAE EV
 
-A digital race engineer for Formula Student Electric endurance racing: an energy
-strategy engine, a driver cockpit, and a pit-wall replay system built as one
-platform rather than a demo script.
+VOLT is a Formula Student Electric endurance platform: an energy strategy
+engine, a driver cockpit, and a pit-wall replay system built as one platform
+rather than a demo script.
 
 This repository is the BC Hacks FSAE EV Energy Strategy submission, but the
 competition module is deliberately just one consumer of the platform. The
@@ -17,7 +17,7 @@ in it, and every stage of the control pipeline is a replaceable object.
                 │                                               │
       BC Hacks step() adapter                          FastAPI replay service
                 │                                               │
-     official judging harness                        ┌──────────┴──────────┐
+     organiser judging harness                     ┌──────────┴──────────┐
                                                      │                     │
                                               Driver cockpit      Engineering dashboard
                                               (intent only)       (why the cue fired)
@@ -30,7 +30,7 @@ Three Fiber: spaceframe, sidepods, nose, outboard front suspension, compact
 steering wheel and a digital dash. The circuit is the supplied track geometry,
 moving under a car fixed at the driver's eye, so the camera genuinely drives the
 lap and leans with lateral g. The only changing element is a seven-LED cue bar
-at the top centre of the wheel: steady green (push), slow amber breath (lift),
+at the top centre of the wheel: steady green (push), slow purple breath (lift),
 faster red breath (critical). The dash carries speed, strategy, distance to
 braking and a pack bar — nothing else. Implementation:
 `frontend/src/components/cockpit`.
@@ -55,10 +55,10 @@ Requirements: Python 3.11+, Node 20+.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 
-# 2. Data: datasets/ already holds the organiser files (five stints, track.csv,
-#    three HID laps). They are the official CSVs, value-identical to the ones
-#    published, and .gitattributes stops Git rewriting their line endings.
-#    Optional, for offline UI work only:
+# 2. Data: datasets/ holds the public reference CSVs (five stints, track.csv,
+#    three HID laps): challenge schema, 994 m track CSV, 22-lap stints. The private
+#    judging files are not included. .gitattributes stops Git rewriting line
+#    endings. The deterministic generator writes a separate synthetic set:
 #      .venv/bin/python scripts/generate_datasets.py   # writes datasets_synthetic/
 
 # 3. Backend — terminal A
@@ -145,11 +145,12 @@ replace. It answers one question at 10 Hz: *should the driver lift now?*
 2. **Predict** — rolling least-squares energy rate extrapolated over the
    remaining distance at the driver's observed average speed.
 3. **Budget** — cumulative energy allowance normalised by distance. The stint is
-   planned to finish at 5 % SoC, 3 % above the 2 % sporting reserve.
+   planned to finish at 13 % SoC: one voltage-driven policy target, shared by
+   the budget, the predictor prior, the voltage forecast and the API descriptor.
 4. **Plan** — save-mode is latched with hysteresis; a cue is issued only inside a
-   braking-zone approach window (12–82 m), never under braking or in tight
-   corners.
-5. **Present** — the cue maps to green / amber / red with urgency expressed as
+   10–85 m braking-zone approach, only above the arming speed (90 km/h nominal,
+   40 km/h while saving), and never under braking or in tight corners.
+5. **Present** — the cue maps to green / purple / red with urgency expressed as
    breathing amplitude, never as flicker.
 
 Every threshold is exposed in `StrategyConfig` and narrated in the dashboard's
@@ -159,60 +160,64 @@ decision panel. Full rationale and tuning table: [docs/strategy.md](docs/strateg
 
 `team_submission.py` exposes the required `step(telemetry, track)` and forwards
 straight to `StrategyEngine`. There is no duplicated logic, so the judges run the
-same controller the cockpit shows.
+same controller the cockpit shows. The dashboard's closed-loop plant follows the
+harness's integration conventions (signed recorded energy including regen, the
+measured-current strategy voltage), so for the five stints its energy and finish
+SoC match `test.py` instead of presenting a second illustrative model.
 
 The organiser harness is committed unmodified as `test.py` at the repository root.
 It is the source of truth for scoring; do not edit it. Run it against the
-official data exactly as the judges do:
+public reference data in `datasets/` exactly as the judges do:
 
 ```bash
 python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
 MIN_MEAN_SCORE=60.25 python scripts/check_score.py results.json  # exit 1 below the floor
 ```
 
-### Measured result on the official datasets
+### Measured result on the public reference datasets
 
-`test.py` on the organiser files in `datasets/`, 22 laps normalised, all five
-scenarios clear every hard gate:
+`test.py` on the files committed in `datasets/`, 22 laps normalised, all five
+scenarios clear every hard gate. These files match the organiser schema and
+durations, but no independent checksum was supplied, so this is a local
+reference result, not an independently authenticated official score:
 
 | Scenario | Baseline | Now | Delta | End SoC | Min V | Chatter |
 |---|---:|---:|---:|---:|---:|---:|
-| ds1_unmanaged | 33.67 | **47.39** | +13.72 | 16.1 % | 426 V | 249 -> 301 |
-| ds2_lift_coast | 78.00 | **70.62** | -7.38 | 29.8 % | 438 V | 0 -> 249 |
-| ds3_hard_push | 60.79 | **70.78** | +9.99 | 33.1 % | 451 V | 108 -> 279 |
-| ds4_noisy_ir | 78.00 | **70.62** | -7.38 | 29.8 % | 423 V | 0 -> 249 |
-| ds5_time_optimal | 49.43 | **45.67** | -3.76 | 10.1 % | 408 V | 214 -> 335 |
-| **Weighted mean** | **60.47** | **61.44** | **+0.97** | | | |
+| ds1_unmanaged | 33.67 | **50.65** | +16.98 | 17.1 % | 427 V | 249 -> 236 |
+| ds2_lift_coast | 78.00 | **77.42** | -0.58 | 29.8 % | 438 V | 0 -> 14 |
+| ds3_hard_push | 60.79 | **72.67** | +11.88 | 33.4 % | 452 V | 108 -> 123 |
+| ds4_noisy_ir | 78.00 | **77.43** | -0.57 | 29.8 % | 423 V | 0 -> 14 |
+| ds5_time_optimal | 49.43 | **45.71** | -3.72 | 9.7 % | 407 V | 214 -> 308 |
+| **Weighted mean** | **60.47** | **65.18** | **+4.71** | | | |
 
 All five scenarios clear every gate, at nominal pack resistance and at x1.25
-(`scripts/stress_ir_sweep.py`). The cue is now a lift point before **every**
-braking zone, which is what the rubric and the product ask for and what costs the
-chatter score: a cue per zone is two transitions, and the harness resets its
-counter only on the 4.5 % of the lap more than 90 m from a brake, so per-zone
-cueing is capped at zero on the 8-point anti-chatter term. That is roughly six
-to seven points per nominal stint and it is the price of the cue the judges
-actually grade. The trade, and the energy sizing behind each lift, are written
-up in [docs/strategy.md](docs/strategy.md); the requirement-by-requirement
+(`scripts/stress_ir_sweep.py`). A stint that has nothing to save (ds2, ds4) now
+keeps its chatter at 14: its short markers were being issued below the nominal
+arming speed, and once that floor is actually enforced they disappear, which is
+worth 7.4 points per stint. Saving stints still cue once per braking approach
+and still pay the harness's anti-chatter term (ds1 236, ds5 308), because its
+counter only resets on the 4.5 % of the lap more than 90 m from a brake. The
+trade, the energy sizing behind each lift and the HID speed floor are written up
+in [docs/strategy.md](docs/strategy.md); the requirement-by-requirement
 verification is in [docs/judging-readiness.md](docs/judging-readiness.md).
 
 What produced it, measured rather than assumed:
 
-- **A lift point before every braking zone.** `dist_to_next_brake_m` counts down
-  to the next zone and 94 % of the lap sits inside some 10-85 m approach, so the
-  planner latches a lift point per approach: `14 m + 0.12 m per km/h over
+- **One energy-sized lift per braking approach.** `dist_to_next_brake_m` counts
+  down to the next zone and 94 % of the lap sits inside some 10-85 m approach, so
+  the planner latches a lift point per approach: `14 m + 0.12 m per km/h over
   reference + the share of this lap's coast budget the approach can still
   spend`. The budget is sized from energy - outstanding kWh divided by laps
   left, divided by the kWh the car burns per metre - so a 0.3 kWh deficit over
   17 laps is ~18 m of coasting, not 18 m at all fifteen corners. Each approach
   gets one cue: it is not re-lit inside the same approach, and never within a
   second of the last one ending.
-- **Band placed where coasting is cheapest.** The same 80 m costs 3.7 s on the
-  lightest-throttle approach and 12.8 s on the hardest, so the planner learns the
-  per-25 m throttle the driver uses and only nominates start points that are
-  legal to arm from.
-- **Band length from the measured budget deviation**, capped at 130 m per lap.
-  Uncapped, a stint that had to find 4 % of SoC over-coasted to 18 % and lost the
-  lap time for nothing.
+- **The arming floor is enforced, not just reported.** A cue starts only at
+  90 km/h on a stint with nothing to save (40 km/h while saving, 45 km/h
+  critical), and clears on the same tick under braking, in a braking zone, in a
+  sub-40 m corner or below the hold speed. Before this change the floor was
+  computed but never gated the start, so the nominal-push HID lap lit markers at
+  61-77 km/h.
 - **A 13 % planned reserve instead of 5 %.** At 3.4 % SoC the pack's open-circuit
   voltage is still ~445 V, but the ~130 A demand at 0.50 ohm sags the terminals
   below the 392 V BMS cutoff. The binding end-of-stint constraint is voltage, not
@@ -225,22 +230,28 @@ against a 100 ms budget.
 
 ## Datasets
 
-`datasets/` is where the organiser files belong: the five stints, `track.csv`,
-the three HID laps and `hid_judging_single_lap.csv`. Scoring needs the organiser
-`track.csv` specifically — it is detected by its `lap_distance_m` column, and the
-synthetic development file does not have one, so `test.py` cannot score against it.
+`datasets/` holds the public reference CSVs: the five stints, `track.csv`
+(994 rows at 1 m with `lap_distance_m`, 15 braking zones; the brief's 993.85 m
+competition lap is used for stint normalization) and the three public HID laps.
+They match the organiser schema, row counts and durations; no published hash was
+supplied to verify them independently, so results are labelled public-reference,
+not official. The private
+`BC_Hacks_hidden_judging_stress_test.csv` and `hid_judging_single_lap.csv` are
+not included, so the sixth scenario and the private playback are unvalidated.
+The HID timestamps are compressed into 62.5 s over three spliced lap segments;
+[docs/judging-readiness.md](docs/judging-readiness.md) records what that does and
+does not let us claim.
 
-`scripts/generate_datasets.py` produces a deterministic synthetic set with the
-same column contract for local development. It writes to `datasets_synthetic/`
-and refuses to write into `datasets/`, so it cannot clobber organiser data. The
-official CSVs were checked with pandas to be value-identical to the commit that
-introduced them.
-Details and caveats: [datasets/README.md](datasets/README.md).
+`scripts/generate_datasets.py` produces a deterministic synthetic set in
+`datasets_synthetic/` with a different schema (`distance_m`, no
+`lap_distance_m`); it refuses to write into `datasets/`. Do not mix them up:
+`test.py` only scores the organiser track.
+Provenance and the duration mismatch: [datasets/README.md](datasets/README.md).
 
 ## Quality gates
 
 ```bash
-PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 52 tests
+PYTHONPATH=strategy:backend .venv/bin/python -m pytest   # 56 tests
 .venv/bin/python -m ruff check strategy backend scripts   # lint
 cd frontend && npm run build                              # typecheck + bundle
 ```
@@ -251,37 +262,33 @@ The `score` job runs `test.py` and fails when any scenario trips a hard gate (So
 below `MIN_MEAN_SCORE` (60.25, the current mean minus half a point). The same job
 also runs `scripts/stress_ir_sweep.py` at x1.00/x1.25 (no gate may fail on a
 worse pack) and `scripts/hid_replay_check.py` (no cue under braking, none inside
-a sub-40 m corner). The "is the organiser data present" guard now only fires on a
-checkout holding nothing but the synthetic development set.
+a sub-40 m corner, none below the 90 km/h nominal arming speed, and at most one
+cue per braking approach). The "is the reference data present" guard now only
+fires on a checkout holding nothing but the synthetic development set.
 
-## Live judging path
+## Presentation path
 
-The judges feed one row at a time, so the platform runs the same engine on a live
-socket:
+The team and the judges review one deterministic replay; there is no live mode:
 
 ```bash
-# terminal A - API (warms the replay cache in the background at startup)
+# terminal A - API (warms the replay cache at startup)
 PYTHONPATH=strategy:backend .venv/bin/python -m uvicorn race_engineer.main:app --port 8000
 
-# terminal B - stream a recorded lap at 1x, report dropped frames and p99 RTT
-.venv/bin/python scripts/stream_hid.py datasets/hid_test_1_nominal_push.csv
+# terminal B - cockpit and engineering dashboard
+cd frontend && npm run dev
 ```
 
-`WS /api/v1/live` takes `{"telemetry": {...}, "track": {...}}` per message (track
-optional - it is derived from the repository track model), answers with the full
-decision (`liftCue`, `mode`, `driverState`, `status`, `faultReason`,
-`latencyMs`), resets per connection and on a lap-1 restart, and answers malformed
-rows with an error without closing. A client sending `{"role": "monitor"}`
-receives every decision from any feeding connection: that is how the cockpit's
-**Live** tab follows a stream it is not producing.
+The cockpit loads `/api/v1/sessions/{id}/replay` and plays it at 10 Hz. The Live
+tab, the `/api/v1/live` WebSocket route and the streaming scripts were removed:
+the submission is scored from the recorded CSVs, so a second real-time path was
+an untested surface in front of the judges. The replay disk cache is keyed by a
+fingerprint of the strategy descriptor, so changing the policy rebuilds rather
+than serving stale numbers.
 
-Measured on this machine at 1x, three HID laps: 626/626 frames per file, zero
-dropped, p99 0.80-0.91 ms.
-
-Firmware lives in [`firmware/`](firmware/README.md): an ESP32/WS2812B cue bar with
-`PUSH` / `LIFT:n` / `CRIT` / `FAULT` / `OFF` states, 1 Hz-only animation, a
-stale-link fault pattern, and a serial bridge for paddocks without Wi-Fi. The
-sketch was **not** compiled or run on hardware here.
+Firmware is kept out of the demo. [`firmware/esp32_lift_bar/esp32_lift_bar.ino`](firmware/esp32_lift_bar/esp32_lift_bar.ino)
+is a serial-only source sketch (`PUSH` / `LIFT:n` / `CRIT` / `FAULT` / `OFF`); it
+has never been compiled or flashed, and no host bridge is shipped. The earlier
+docs claimed a Wi-Fi WebSocket transport that does not exist.
 
 ## Documentation
 

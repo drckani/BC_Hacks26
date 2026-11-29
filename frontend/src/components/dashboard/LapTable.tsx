@@ -29,17 +29,23 @@ const STATUS_ROW: Record<LapStatus, string> = {
  * ignoring the cues. Every column is computed from that lap's frames.
  */
 export function LapTable({ laps, activeLap }: LapTableProps) {
-  const onPlan = laps.filter((lap) => lap.status === "GREEN").length;
-  const offPlan = laps.filter((lap) => lap.status === "RED").length;
+  const counts = {
+    GREEN: laps.filter((lap) => lap.status === "GREEN").length,
+    YELLOW: laps.filter((lap) => lap.status === "YELLOW").length,
+    RED: laps.filter((lap) => lap.status === "RED").length,
+    PARTIAL: laps.filter((lap) => lap.status === "PARTIAL").length,
+  };
 
   return (
     <Panel
       title="Lap analysis"
       action={
-        <span className="flex items-center gap-3 text-[10px] uppercase tracking-[0.12em]">
-          <span className="text-accent">{onPlan} green</span>
-          <span className="text-critical">{offPlan} red</span>
-          <span className="text-ink-faint">{laps.length} laps</span>
+        <span className="flex items-center gap-2.5 text-[10px] uppercase tracking-[0.12em]">
+          <span className="text-accent">{counts.GREEN} green</span>
+          <span className="text-caution">{counts.YELLOW} yellow</span>
+          <span className="text-critical">{counts.RED} red</span>
+          <span className="text-ink-faint">{counts.PARTIAL} partial</span>
+          <span className="text-ink-faint">· {laps.length} laps</span>
         </span>
       }
       bodyClassName="p-0"
@@ -94,6 +100,7 @@ export function LapTable({ laps, activeLap }: LapTableProps) {
                     className={`tabular py-1 pr-3 text-right ${
                       lap.compliancePct >= 80 ? "text-ink" : "text-caution"
                     }`}
+                    title={`${lap.cuesAnswered}/${lap.cuesIssued} cues answered on this lap`}
                   >
                     {formatPercent(lap.compliancePct, 0)}
                   </td>

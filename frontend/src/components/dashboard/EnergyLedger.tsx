@@ -68,8 +68,8 @@ export function EnergyLedger({ frame, budget, strategy }: EnergyLedgerProps) {
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 xl:grid-cols-4">
-        <Stat label="Projected finish" value={formatPercent(frame.predictedFinishSocPct)} tone={marginTone} note={`target ${formatPercent(budget.targetFinishSocPct)}`} />
-        <Stat label="Energy used" value={`${formatNumber(energy.usedKwh, 2)} kWh`} note={`${formatPercent(energy.budgetUsedPct, 0)} of budget`} />
+        <Stat label="Projected finish (now)" value={formatPercent(frame.predictedFinishSocPct)} tone={marginTone} note={`at cursor · target ${formatPercent(budget.targetFinishSocPct)}`} />
+        <Stat label="Energy used so far" value={`${formatNumber(energy.usedKwh, 2)} kWh`} note={`${formatPercent(energy.budgetUsedPct, 0)} of budget at cursor`} />
         <Stat label="Remaining budget" value={`${formatNumber(energy.remainingKwh, 2)} kWh`} tone={energy.remainingKwh < 0 ? "text-critical" : "text-ink"} note="usable energy left" />
         <Stat label="Budget deviation" value={formatSigned(frame.budgetDeviationKwh, 3, " kWh")} tone={deficit ? "text-caution" : "text-ink"} note={frame.budgetStatus.replace("_", " ").toLowerCase()} />
         <Stat label="Energy margin" value={formatSigned(energy.energyMarginKwh, 3, " kWh")} tone={energy.energyMarginKwh < 0 ? "text-caution" : "text-accent"} note="vs target reserve" />
@@ -78,10 +78,27 @@ export function EnergyLedger({ frame, budget, strategy }: EnergyLedgerProps) {
         <Stat label="This lap delta" value={formatSigned(frame.lapDeltaKwh, 3, " kWh")} tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"} note={(frame.learningStatus ?? "on plan").toLowerCase().replace("_", " ")} />
         <Stat label="Learned lift offset" value={formatSigned(frame.learnedBiasM, 0, " m")} note={`streak ${frame.learningStreak}`} />
         <Stat label="Laps remaining" value={String(frame.lapsRemaining)} note={`${formatNumber(frame.energyPerLapKwh, 3)} kWh per lap`} />
-        <Stat label="Driver compliance" value={formatPercent(frame.compliancePct, 0)} tone={frame.compliancePct >= 80 ? "text-accent" : "text-caution"} note="cues answered" />
-        <Stat label="Strategy confidence" value={formatPercent(frame.confidencePct, 0)} tone={frame.confidencePct >= 70 ? "text-ink" : "text-caution"} note="governor maturity" />
+        <Stat label="Stint cue compliance" value={formatPercent(frame.compliancePct, 0)} tone={frame.compliancePct >= 80 ? "text-accent" : "text-caution"} note="cues answered to this frame" />
+        <Stat label="Confidence at cursor" value={formatPercent(frame.confidencePct, 0)} tone={frame.confidencePct >= 70 ? "text-ink" : "text-caution"} note="governor maturity now" />
         <Stat label="Pack voltage" value={metricOrUnavailable(frame.voltageV, " V", 1)} note={`${formatNumber(frame.currentA, 0)} A · ${formatNumber(frame.powerKw, 1)} kW`} />
-        <Stat label="Next lift" value={frame.liftCue ? `NOW · ${Math.round(frame.remainingLiftM)} m` : `${Math.round(frame.liftDistanceM)} m`} note="before braking zone" />
+        <Stat
+          label="Next lift"
+          value={
+            frame.liftCue
+              ? `NOW · ${Math.round(frame.remainingLiftM)} m`
+              : frame.saveRequired
+                ? `${Math.round(frame.liftDistanceM)} m`
+                : "Not required"
+          }
+          tone={frame.liftCue ? "text-caution" : frame.saveRequired ? "text-ink" : "text-accent"}
+          note={
+            frame.liftCue
+              ? "before braking zone"
+              : frame.saveRequired
+                ? "before braking zone"
+                : "projection at or above target"
+          }
+        />
       </div>
 
       <div className="mt-3 flex items-center gap-3 border-t border-line pt-2.5">

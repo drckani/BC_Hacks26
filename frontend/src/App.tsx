@@ -6,12 +6,11 @@ import { StatusScreen } from "@/components/layout/StatusScreen";
 const CockpitView = lazy(() =>
   import("@/components/cockpit/CockpitView").then((module) => ({ default: module.CockpitView })),
 );
-import { LiveView } from "@/components/live/LiveView";
 import { EngineeringDashboard } from "@/components/dashboard/EngineeringDashboard";
 import { useRaceWorkspace } from "@/hooks/useRaceWorkspace";
 import { useReplayClock } from "@/hooks/useReplayClock";
 
-type ViewMode = "split" | "cockpit" | "live";
+type ViewMode = "split" | "cockpit";
 
 export default function App() {
   const workspace = useRaceWorkspace();
@@ -55,9 +54,7 @@ export default function App() {
         onChangeView={setView}
       />
 
-      {view === "live" ? (
-        <LiveView />
-      ) : !workspace.bundle || !frame || !dashboardFrame ? (
+      {!workspace.bundle || !frame || !dashboardFrame ? (
         <StatusScreen status={workspace.status} error={workspace.error} onRetry={workspace.reload} />
       ) : view === "cockpit" ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-3">

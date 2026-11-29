@@ -36,7 +36,7 @@ def _budget(state: BudgetStatus = BudgetStatus.OVER_BUDGET) -> BudgetState:
         status=state,
         allowed_energy_kwh=2.0,
         deviation_kwh=0.12,
-        target_finish_soc_pct=5.0,
+        target_finish_soc_pct=13.0,
         reserve_floor_pct=2.0,
     )
 
@@ -110,6 +110,71 @@ def test_planner_suppresses_cues_under_braking_and_in_corners() -> None:
         critical=False,
     )
     assert corner.lift_active is False
+
+
+def test_planning_target_is_one_value_for_budget_and_explanation() -> None:
+    """The policy target is the constant, not a second computed value."""
+    from fsae_strategy import TARGET_FINISH_SOC_PCT
+
+    assert BudgetPolicy().target_finish_soc_pct == TARGET_FINISH_SOC_PCT
+    assert TARGET_FINISH_SOC_PCT == 13.0
+
+
+def test_planner_does_not_arm_a_nominal_cue_below_the_arming_speed() -> None:
+    """A no-saving stint may not start a cue at 85 km/h, only above the floor."""
+
+    def plan(speed_kmh: float):
+        return LiftPlanner().evaluate(
+            sample=_sample(speed_kmh=speed_kmh),
+            track=TrackSample(
+                dist_to_next_brake_m=14.0, corner_radius_m=300.0, ref_speed_kmh=70.0
+            ),
+            budget=_budget(BudgetStatus.ON_TARGET),
+            prediction=_prediction(20.0),
+            critical=False,
+        )
+
+    slow = plan(85.0)
+    assert slow.save_required is False
+    assert slow.lift_active is False
+    assert plan(95.0).lift_active is True
+
+
+def test_save_mode_releases_once_the_stint_cannot_overspend() -> None:
+    """A latch armed in the opening laps must not stay armed all stint."""
+    planner = LiftPlanner()
+    saving = planner.evaluate(
+        sample=_sample(time_s=10.0),
+        track=TrackSample(dist_to_next_brake_m=60.0, corner_radius_m=120.0),
+        budget=_budget(),
+        prediction=_prediction(3.0),
+        critical=False,
+    )
+    assert saving.save_required is True
+
+    # Projection is 30 %, the car is safe, and the energy left over the stint
+    # (0.2 kWh) is less than the allowance still unspent (3 kWh): coasting can
+    # no longer change the finish, so save mode must release after its dwell.
+    recovered = planner.evaluate(
+        sample=_sample(time_s=13.0),
+        track=TrackSample(dist_to_next_brake_m=60.0, corner_radius_m=120.0),
+        budget=BudgetState(
+            status=BudgetStatus.ON_TARGET,
+            allowed_energy_kwh=2.0,
+            budget_total_kwh=5.0,
+            deviation_kwh=-0.3,
+            target_finish_soc_pct=13.0,
+            reserve_floor_pct=2.0,
+        ),
+        prediction=EnergyPrediction(
+            projected_finish_soc_pct=30.0,
+            energy_rate_kwh_per_s=0.0005,
+            remaining_energy_kwh=0.2,
+            estimated_time_remaining_s=300.0,
+        ),
+        critical=False,
+    )
+    assert recovered.save_required is False
 
 
 def test_planner_does_not_cue_outside_the_window() -> None:

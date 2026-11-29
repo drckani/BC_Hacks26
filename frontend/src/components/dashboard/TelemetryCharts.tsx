@@ -34,7 +34,14 @@ interface Channel {
 }
 
 export function TelemetryCharts({ data, cursorS, cutoffVoltageV, reserveSocPct }: TelemetryChartsProps) {
-  const latest = data[data.length - 1];
+  // Header values describe the cursor, not the flag. The chart already draws a
+  // cursor line; showing the final frame's value here made a running channel
+  // look like a completed result.
+  const latest = data.reduce(
+    (best, row) =>
+      Math.abs(row.timeS - cursorS) < Math.abs(best.timeS - cursorS) ? row : best,
+    data[0],
+  );
   const channels: Channel[] = [
     {
       title: "State of charge",
@@ -81,7 +88,12 @@ export function TelemetryCharts({ data, cursorS, cutoffVoltageV, reserveSocPct }
         <Panel
           key={channel.title}
           title={channel.title}
-          action={<span className="tabular text-xs text-ink-muted">{channel.current}</span>}
+          action={
+            <span className="tabular text-xs text-ink-muted">
+              {channel.current}
+              <span className="text-ink-faint"> at cursor</span>
+            </span>
+          }
           bodyClassName="px-1 pb-1 pt-2"
         >
           <div className="h-[150px] w-full">

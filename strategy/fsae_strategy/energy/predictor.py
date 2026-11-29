@@ -10,10 +10,10 @@ that remains. That choice matters:
     identical pace;
   * it needs no driver model -- the trend comes from the car itself.
 
-The default is a rolling least-squares slope over the last 90 s, which smooths
-sensor quantisation while still following a genuine change of pace. Alternative
-predictors (track-segmented, learned) only need to implement
-:class:`EnergyPredictor`.
+The default is a rolling least-squares slope over the last 4 km, which smooths
+sensor quantisation and the post-coast catch-up bursts while still following a
+genuine change of pace. Alternative predictors (track-segmented, learned) only
+need to implement :class:`EnergyPredictor`.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from ..core.vehicle import clamp
 @dataclass(frozen=True, slots=True)
 class PredictorConfig:
     #: Look-back horizons. The window is measured in *distance*, and the time
-    #: cap is only a guard against a stopped car. A 90 s window was measured to
+    #: cap is only a guard against a stopped car. A 90 s (2.5 km) window was measured to
     #: read the rate about 30 % high whenever the cue is active: every coast is
     #: followed by a catch-up burst (the harness charges ref power plus 0.15x
     #: the catch-up term), so any window shorter than a few laps is dominated by

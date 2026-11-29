@@ -47,14 +47,17 @@ payload, so they are always synchronised.
   "frames":    [ /* one object per 100 ms sample, see below */ ],
   "laps":      [ { "lap": 1, "durationS": 51.2, "energyKwh": 0.19, "liftDutyPct": 6.4,
                    "minVoltageV": 448.1, "minSocPct": 89.4, "averageSpeedKmh": 70.2,
-                   "cueTransitions": 2, "complete": true } ],
+                   "cueTransitions": 2, "complete": true,
+                   "compliancePct": 100.0, "cuesIssued": 1, "cuesAnswered": 1 } ],
   "summary":   { "finishSocPct": 6.23, "baselineFinishSocPct": 0.11,
                  "energyKwh": 4.4, "baselineEnergyKwh": 4.71,
                  "minVoltageV": 395.0, "maxPowerKw": 61.4,
-                 "liftDutyPct": 7.3, "cueCount": 56, ... },
+                 "liftDutyPct": 7.3, "cueCount": 56,
+                 "lapStatusCounts": { "GREEN": 14, "YELLOW": 6, "RED": 2, "PARTIAL": 0 },
+                 "compliancePct": 92.0, "cuesAnswered": 46, "cuesIssued": 50, ... },
   "track":     { "lengthM": 994, "points": [...], "zones": [...], "corners": [...] },
-  "strategy":  { "version": "1.0.0", "targetFinishSocPct": 5.0, "approachWindowM": [12, 82],
-                 "liftBandM": [12, 90], "baseLiftM": 50, "governor": { ... }, ... }
+  "strategy":  { "version": "1.3.0", "targetFinishSocPct": 13.0, "approachWindowM": [10, 85],
+                 "liftBandM": [10, 85], "baseLiftM": 14, "governor": { ... }, ... }
 }
 ```
 
@@ -77,16 +80,18 @@ payload, so they are always synchronised.
 | `inLiftWindow`, `distToNextBrakeM`, `cornerRadiusM`, `brakingZone`, `sector` | | spatial context |
 | `baselineSocPct`, `baselineEnergyKwh`, `baselineSpeedKmh`, `baselineVoltageV` | number | unmanaged comparison run |
 | `gLat`, `gLong` | number | lateral / longitudinal acceleration in g, derived from curvature and the plant step |
-| `liftDistanceM`, `remainingLiftM` | number | governor recommendation and coast left at this instant |
+| `liftDistanceM`, `remainingLiftM` | number | governor recommendation and coast left at this instant; `saveRequired` is what makes the distance actionable |
 | `energyDeficitKwh`, `expectedEnergyKwh` | number | deviation from plan and the allowance at this distance |
-| `confidencePct`, `compliancePct` | number | governor confidence and share of cues the driver answered |
+| `confidencePct` | number | governor confidence **at this frame** |
+| `compliancePct` | number | share of cues answered **up to this frame** (stint-to-date) |
+| `cueObeyed` | `0 \| 1 \| null` | result for the cue that starts on this frame; `null` when no cue starts |
 | `nextBrakeAtM` | number | absolute lap distance of the next braking zone |
 
 `session.budget` carries the figures that do not change during the stint:
 
 ```json
-{ "capacityKwh": 5.04, "usableKwh": 4.61, "targetFinishKwh": 0.252,
-  "lapBudgetKwh": 0.21, "targetFinishSocPct": 5.0, "reserveFloorPct": 2.0,
+{ "capacityKwh": 5.04, "usableKwh": 4.06, "targetFinishKwh": 0.655,
+  "lapBudgetKwh": 0.185, "targetFinishSocPct": 13.0, "reserveFloorPct": 2.0,
   "startSocPct": 93.55, "trackLengthM": 994.0 }
 ```
 
@@ -105,5 +110,8 @@ times reflect the strategy's pace.
 
 ## Caching
 
-Replays are deterministic and cached in process memory per session. The client
-also caches by session id, so switching sessions during briefing is instant.
+Replays are deterministic and cached in process memory per session. The disk
+cache key includes a fingerprint of the strategy descriptor, so a policy or
+tuning change rebuilds instead of serving a replay built by the old strategy.
+The client also caches by session id, so switching sessions during briefing is
+instant.

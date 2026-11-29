@@ -49,7 +49,10 @@ SESSION_DEFINITIONS: tuple[SessionDefinition, ...] = (
         id="time-optimal",
         filename="BC_Hacks_time_optimized.csv",
         label="Time-Optimal",
-        description="Targets a 5 % finish reserve: fastest defensible stint.",
+        description=(
+            "Minimum-time reference trace calibrated at 5 % finish; the controller "
+            "still plans to its 13 % policy reserve."
+        ),
     ),
     SessionDefinition(
         id="aggressive-early",

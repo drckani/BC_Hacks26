@@ -30,6 +30,7 @@ const COLORS = {
   dim: "#5a6771",
   accent: "#3ce08d",
   caution: "#ffb524",
+  lift: "#b26bff",
   critical: "#ff4d50",
   screen: "#04070a",
   cell: "#0b1116",
@@ -44,7 +45,7 @@ const CAPTION_H = 34;
 const MODE_COLORS: Record<DriverMode, string> = {
   PUSH: COLORS.accent,
   SAVE: COLORS.caution,
-  LIFT: COLORS.caution,
+  LIFT: COLORS.lift,
   RECOVER: COLORS.critical,
 };
 
@@ -159,7 +160,7 @@ export function createDash() {
       gearX,
       row2 + 44,
       liftText === "LIFT" ? 28 : 26,
-      state.lifting ? COLORS.caution : COLORS.ink,
+      state.lifting ? COLORS.lift : COLORS.ink,
     );
 
     label("TO BRAKE", spdX, row2 + 16);

@@ -86,10 +86,11 @@ jobs:
         run: python scripts/stress_ir_sweep.py --scales 1.0 1.25 --plots-dir eval_plots
 
       # The judges cue is judged on open-loop replay of the HID laps: no cue under
-      # braking, none inside a sub-40 m corner.
+      # braking, none inside a sub-40 m corner, none below the nominal-push
+      # arming speed, and at most one cue per braking approach.
       - name: HID replay cue check
         if: steps.data.outputs.official == 'true'
-        run: python scripts/hid_replay_check.py --max-transitions 80
+        run: python scripts/hid_replay_check.py --max-transitions-per-approach 2
 
       - name: Upload comparison plots
         if: always() && steps.data.outputs.official == 'true'

@@ -1,4 +1,4 @@
-"""FSAE Race Engineer Platform — backend package.
+"""VOLT — FSAE EV Platform backend package.
 
 Development layout note
 -----------------------

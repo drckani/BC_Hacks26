@@ -35,7 +35,7 @@ EngineFactory = Callable[[], StrategyEngine]
 #: Bumped whenever the replay wire format gains fields a client must read. The
 #: cockpit compares it against its own constant, so a backend left running from
 #: an older commit is reported as a version mismatch instead of a render fault.
-REPLAY_SCHEMA = 2
+REPLAY_SCHEMA = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +99,9 @@ class ReplayRunner:
                 dist_to_next_brake_m=frame["distToNextBrakeM"],
                 expected_energy_kwh=frame["expectedEnergyKwh"],
                 compliance_pct=frame["compliancePct"],
+                cue_obeyed=(
+                    None if frame["cueObeyed"] is None else frame["cueObeyed"] == 1
+                ),
                 mode=frame["mode"],
             )
             for frame in frames
@@ -132,8 +135,19 @@ class ReplayRunner:
             "finishVerdict": final["finishVerdict"],
             "canFinish": bool(final["canFinish"]),
             "averagePaceKmh": _round(final["averagePaceKmh"], 2),
-            "lapsOnPlan": sum(1 for lap in laps if lap["status"] == "GREEN"),
-            "lapsOffPlan": sum(1 for lap in laps if lap["status"] == "RED"),
+            "lapStatusCounts": {
+                status: sum(1 for lap in laps if lap["status"] == status)
+                for status in ("GREEN", "YELLOW", "RED", "PARTIAL")
+            },
+            "compliancePct": _round(
+                100.0 * sum(frame["cueObeyed"] == 1 for frame in frames if frame["cueObeyed"] is not None)
+                / max(1, sum(1 for frame in frames if frame["cueObeyed"] is not None)),
+                1,
+            )
+            if any(frame["cueObeyed"] is not None for frame in frames)
+            else 100.0,
+            "cuesAnswered": sum(1 for frame in frames if frame["cueObeyed"] == 1),
+            "cuesIssued": sum(1 for frame in frames if frame["cueObeyed"] is not None),
         }
 
         return ReplayBundle(
@@ -160,9 +174,12 @@ class ReplayRunner:
 
         frames: list[dict[str, Any]] = []
         elapsed_s = 0.0
+        previous_energy_kwh = float(first["cum_energy_kwh"])
         state = plant.update(
             ref_speed_kmh=float(first["speed_kmh"]),
             ref_power_kw=0.0,
+            ref_energy_delta_kwh=0.0,
+            measured_current_a=float(first["bus_current_a"]),
             throttle_pct=0.0,
             brake_pct=0.0,
             grade_pct=0.0,
@@ -181,6 +198,15 @@ class ReplayRunner:
 
             decision: StrategyDecision | None = None
             if engine is not None:
+                # The harness feeds the strategy the voltage implied by the
+                # *measured* pack current, while the recorded trace keeps the
+                # voltage implied by the requested power. Reproduce the input
+                # side exactly or the cue pattern drifts from the score.
+                strategy_voltage_v = max(
+                    350.0,
+                    plant.pack.ocv(state.soc_pct)
+                    - abs(float(row.bus_current_a)) * plant.pack.internal_resistance_ohm,
+                )
                 telemetry = {
                     "time_s": round(elapsed_s, 2),
                     "lap": lap,
@@ -189,7 +215,7 @@ class ReplayRunner:
                     "speed_kmh": round(state.speed_kmh, 2),
                     "throttle_pct": throttle_pct,
                     "brake_pct": brake_pct,
-                    "bus_voltage_v": round(state.bus_voltage_v, 2),
+                    "bus_voltage_v": round(strategy_voltage_v, 2),
                     "bus_current_a": round(state.bus_current_a, 2),
                     "soc_pct": round(state.soc_pct, 3),
                     "cum_energy_kwh": round(state.cum_energy_kwh, 4),
@@ -201,9 +227,16 @@ class ReplayRunner:
 
             cue = bool(decision.lift_cue) if decision is not None else False
             speed_before_m_s = state.speed_kmh / 3.6
+            # The harness integrates the recorded per-sample energy delta
+            # (including regen) and adds only the catch-up penalty. Passing the
+            # delta keeps the replay's kWh and finish SoC equal to the score.
+            ref_energy_delta = float(row.cum_energy_kwh) - previous_energy_kwh
+            previous_energy_kwh = float(row.cum_energy_kwh)
             state = plant.update(
                 ref_speed_kmh=speed_kmh,
                 ref_power_kw=float(row.dc_power_kw),
+                ref_energy_delta_kwh=ref_energy_delta,
+                measured_current_a=float(row.bus_current_a),
                 throttle_pct=throttle_pct,
                 brake_pct=brake_pct,
                 grade_pct=track_sample.grade_pct,
@@ -347,6 +380,7 @@ class ReplayRunner:
             "expectedEnergyKwh": _round(expected, 4),
             "confidencePct": _round(confidence, 1),
             "compliancePct": 100.0,
+            "cueObeyed": None,
             "nextBrakeAtM": _round(
                 (lap_distance_m + track_sample.dist_to_next_brake_m) % max(1.0, track_length_m), 1
             ),
@@ -382,21 +416,40 @@ class ReplayRunner:
         # A cue is obeyed when the recorded driver actually answers it: the
         # throttle must fall by at least 30 points, or below 5 %, within two
         # seconds of the cue being issued. Mere corner coasting is not credit.
-        total = 0
-        obeyed = 0
+        #
+        # The result is stored once on the cue's *onset* frame (`cueObeyed`), so
+        # each cue belongs to exactly one lap and can be counted rather than
+        # averaged. `compliancePct` on every frame is the running stint share,
+        # which is a different scope and is labelled as such in the UI.
+        onset_results: dict[int, bool] = {}
         for index, frame in enumerate(frames):
-            if frame["liftCue"] == 1 and (index == 0 or frames[index - 1]["liftCue"] == 0):
+            if frame["liftCue"] != 1:
+                continue
+            if index > 0 and frames[index - 1]["liftCue"] == 1:
+                continue
+            reference = frame["throttlePct"]
+            horizon_s = frame["timeS"] + 2.0
+            obeyed = False
+            cursor = index
+            while cursor < len(frames) and frames[cursor]["timeS"] <= horizon_s:
+                throttle = frames[cursor]["throttlePct"]
+                if throttle < 5.0 or throttle <= reference - 30.0:
+                    obeyed = True
+                    break
+                cursor += 1
+            onset_results[index] = obeyed
+
+        total = 0
+        obeyed_count = 0
+        for index, frame in enumerate(frames):
+            result = onset_results.get(index)
+            if result is not None:
                 total += 1
-                reference = frame["throttlePct"]
-                horizon_s = frame["timeS"] + 2.0
-                cursor = index
-                while cursor < len(frames) and frames[cursor]["timeS"] <= horizon_s:
-                    throttle = frames[cursor]["throttlePct"]
-                    if throttle < 5.0 or throttle <= reference - 30.0:
-                        obeyed += 1
-                        break
-                    cursor += 1
-            frame["compliancePct"] = round(100.0 * obeyed / total, 1) if total else 100.0
+                if result:
+                    obeyed_count += 1
+                frame["cueObeyed"] = 1 if result else 0
+            running = round(100.0 * obeyed_count / total, 1) if total else 100.0
+            frame["compliancePct"] = running
 
     @staticmethod
     def _annotate_corners(frames: list[dict[str, Any]], track: TrackModel) -> None:
@@ -472,7 +525,12 @@ class ReplayRunner:
     ) -> dict[str, Any]:
         definition = dataset.definition
         start_soc_pct = dataset.start_soc_pct
-        usable_kwh = max(0.0, start_soc_pct - MIN_FINISH_SOC_PCT) / 100.0 * PACK_CAPACITY_KWH
+        # The stint's usable energy ends on the same planned reserve the budget
+        # manager uses, not on the 2 % rule floor. The dashboard bar, lap budget
+        # and "remaining" figures then describe the plan the strategy executes.
+        usable_kwh = (
+            max(0.0, start_soc_pct - TARGET_FINISH_SOC_PCT) / 100.0 * PACK_CAPACITY_KWH
+        )
         budget = {
             "capacityKwh": PACK_CAPACITY_KWH,
             "usableKwh": _round(usable_kwh, 3),

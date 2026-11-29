@@ -1,32 +1,33 @@
-# Driver cue HMI — ESP32 LED bar (and the serial fallback)
+# Driver cue HMI — ESP32 serial LED bar (source only, not verified)
 
 The cue the judges see is a **lift point**, not a decorated speedometer: the bar
-tells the driver where to come off the throttle before each braking zone, warns
+tells the driver where to come off the throttle before a braking zone, warns
 when the pack is critical, and goes dark the moment the wheel is turned in or the
 brakes are applied.
+
+**Status: source sketch, never compiled or flashed.** There is no board, LED bar
+or Arduino toolchain in this environment, and no host bridge is shipped any
+more. This directory is therefore kept out of the demo: nothing in the running
+product imports or starts it.
 
 ## States
 
 | state | bar | meaning |
 |---|---|---|
 | PUSH | 1 green segment, steady | nothing to do, drive it |
-| LIFT | 3 amber segments, steady | lift now: this is the lift point for the next brake zone |
-| LIFT (urgent) | 5 amber segments | long lift: the stint is behind on energy or voltage |
+| LIFT | 3 purple segments, steady | lift now: this is the lift point for the next brake zone |
+| LIFT (urgent) | 5 purple segments | long lift: the stint is behind on energy or voltage |
 | CRITICAL | 2 red segments, slow 1 Hz breath | pack reserve or voltage floor is close: lift now, finish the stint |
 | FAULT | 2 red + 2 amber, **no animation** | a sensor is unusable (`status: "fault"`); cue is not trustworthy |
 | BRAKING / CORNER | all off | the strategy is deliberately silent: never a cue under braking or in a tight corner |
 
-Rules that are enforced in the firmware, not just in the host:
+Rules that are enforced in the sketch, not just in the host:
 
-* **No strobing.** Nothing in the firmware blinks faster than 1 Hz, and only the
-  CRITICAL state animates at all. LIFT is steady — the judges marked flicker down.
-* **Brake wins.** A `brake_pct` above 0.5 or `braking_zone == 1` blanks the bar
-  on the same frame, whatever else is true.
-* **Fault is visible, not silent.** An unusable packet renders the static
-  fault pattern; it never looks like "no cue needed".
-* Low SoC (< 5 %) and voltage-floor proximity use the CRITICAL pattern, which is
-  distinguishable at a glance from LIFT without being distracting in peripheral
-  vision.
+* **No strobing.** Nothing blinks faster than 1 Hz, and only the CRITICAL state
+  animates at all. LIFT is steady.
+* **Brake wins.** `OFF` blanks the bar immediately.
+* **Fault is visible, not silent.** A stale link renders the static fault
+  pattern; it never looks like "no cue needed".
 
 ## Wiring (`firmware/esp32_lift_bar/esp32_lift_bar.ino`)
 
@@ -44,29 +45,22 @@ ESP32 GPIO25 ── piezo + (optional, through 100 Ω)
 * Do not power the bar from the ESP32's 3V3 pin: the current spike at full white
   browns out the module.
 * The piezo is optional and monotone: one short beep at the LIFT edge, never a
-  repeated beep (that is the "distracting" failure the rubric warns about).
+  repeated beep.
 
 ## Transport
 
-Two options, both speaking the same JSON the API sends:
+The sketch is **serial only**. It reads one newline-terminated line per decision
+at 115200 baud (`PUSH`, `LIFT:3`, `LIFT:5`, `CRIT`, `FAULT`, `OFF`) and renders
+it.
 
-1. **Wi-Fi WebSocket (primary).** The sketch connects to
-   `ws://<pit-laptop>:8000/api/v1/live` and sends the telemetry row it receives
-   on UART; the reply drives the bar. Set `WIFI_SSID`, `WIFI_PASS` and
-   `SERVER_HOST` at the top of the sketch.
-2. **Serial bridge (fallback, what is tested here).** No Wi-Fi in the paddock:
-
-   ```
-   python firmware/serial_bridge.py --port /dev/ttyUSB0 --csv datasets/hid_test_1_nominal_push.csv
-   ```
-
-   The bridge streams a CSV into the live endpoint and forwards each decision to
-   the board as one compact line (`PUSH`, `LIFT:3`, `CRIT`, `FAULT`, `OFF`), so
-   the board needs no JSON parser and no network.
+There is no Wi-Fi code in the sketch and no WebSocket endpoint in the backend.
+An earlier version of this page described a Wi-Fi `ws://…/api/v1/live` transport
+and a `firmware/serial_bridge.py` host script; both were removed with the Live
+demo because the product is judged from recorded replays, not a live stream.
+Recreating that bridge would be new, unverified work.
 
 ## What was and was not verified
 
-* The bridge and the live endpoint were exercised end to end on this machine.
-* **The sketch itself was not compiled or run on hardware** — no ESP32, no bar,
-  no toolchain in this environment. Treat the pin map and timings as reviewed
-  code, not as a tested build.
+* The pin map, state table and protocol were reviewed against the rubric.
+* **The sketch itself was not compiled or run on hardware** — no ESP32, bar or
+  toolchain was available. Treat it as reviewed source, not a tested build.

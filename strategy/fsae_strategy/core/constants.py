@@ -31,8 +31,14 @@ MOTOR_PEAK_TORQUE_NM = 150.0
 # --- Competition safety limits ---------------------------------------------
 #: Hard BMS / rules thresholds. The platform treats these as non-negotiable.
 MIN_FINISH_SOC_PCT = 2.0
-#: Calibrated time-optimal reserve used as the engineering default target.
-TARGET_FINISH_SOC_PCT = 5.0
+#: Planned finish reserve, used by every layer that plans or explains the stint:
+#: the budget, the predictor's prior, the voltage forecast and the API
+#: descriptor. The 5 % time-optimal calibration in the brief is a reference
+#: dataset's finish, not a usable policy for this pack: at 3.4 % SoC the pack's
+#: open-circuit voltage is still ~445 V, but a ~130 A demand at 0.50 ohm sags the
+#: terminals below the 392 V cutoff. 13 % measured as the lowest plan that keeps
+#: the sag clear of the gate for the whole stint.
+TARGET_FINISH_SOC_PCT = 13.0
 
 # --- Vehicle longitudinal model (used by the reference plant) --------------
 VEHICLE_MASS_KG = 295.0

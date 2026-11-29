@@ -10,7 +10,7 @@ interface CockpitViewProps {
 
 const CUE_COLOR: Record<ReplayFrame["driverCue"], string> = {
   GREEN: "var(--color-accent)",
-  YELLOW: "var(--color-caution)",
+  YELLOW: "var(--color-violet)",
   RED: "var(--color-critical)",
 };
 

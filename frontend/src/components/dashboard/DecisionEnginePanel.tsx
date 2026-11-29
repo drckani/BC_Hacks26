@@ -104,10 +104,10 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
         <p className="min-w-0 flex-1 font-mono text-[11px] leading-relaxed text-ink">{frame.reason}</p>
         <div className="flex items-center gap-3 text-[10px] uppercase tracking-[0.08em] text-ink-faint">
           <span>
-            confidence <span className="tabular text-ink">{formatPercent(frame.confidencePct, 0)}</span>
+            confidence at cursor <span className="tabular text-ink">{formatPercent(frame.confidencePct, 0)}</span>
           </span>
           <span>
-            compliance <span className="tabular text-ink">{formatPercent(frame.compliancePct, 0)}</span>
+            cue compliance to date <span className="tabular text-ink">{formatPercent(frame.compliancePct, 0)}</span>
           </span>
         </div>
       </div>
@@ -143,7 +143,7 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
             tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"}
           />
           <div className="col-span-2 border-t border-line/70 pt-1.5">
-            <div className="eyebrow text-[9px]">Confidence</div>
+            <div className="eyebrow text-[9px]">Confidence at cursor</div>
             <p className="mt-0.5 text-[10px] leading-snug text-ink-muted">{frame.confidenceReason}</p>
           </div>
         </div>

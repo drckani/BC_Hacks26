@@ -64,12 +64,14 @@ band. It carries two instructions and is otherwise dark.
 | State | Meaning | Behaviour | Period |
 | --- | --- | --- | --- |
 | OFF | no action | dark | — |
-| AMBER | lift now | slow breath | 0.65 s (1.5 Hz) |
+| PURPLE | lift now | slow breath | 0.65 s (1.5 Hz) |
 | RED | brake now | slow breath | 0.8 s (1.25 Hz) |
 
-Energy-critical situations are an earlier lift, so they stay amber rather than
+Energy-critical situations are an earlier lift, so they stay purple rather than
 introducing a third colour that means a third action. The 1-2 Hz band is the one
-peripheral vision is most sensitive to.
+peripheral vision is most sensitive to. The lamp, the dash's LIFT cell and the
+firmware bar use the same purple; the other dashboard amber tones are unrelated
+to the cue and were left alone.
 
 Only the lamp pulses. The screen keeps a steady brightness, so the cockpit never
 flashes as a whole and the driver's night vision is preserved.
@@ -104,7 +106,7 @@ stays calm because the analysis lives elsewhere.
 
 The dwell filter used to hold the cue through a brake application, a braking
 zone and a sub-40 m corner, because it applied to every off transition. Measured
-on the organiser HID laps that was 21-45 cue samples on the brakes and 9-48
+on the supplied HID laps that was 21-45 cue samples on the brakes and 9-48
 inside tight corners, per lap.
 
 Now:
@@ -118,29 +120,33 @@ Now:
 | outside the 10-85 m approach window | off (dwell applies) |
 | noisy packet (`status: fault`) | off, and the health line names the field |
 
-The cue now exists at every braking zone rather than once per lap, with the lift
-point scaled by how hard the stop is and how much energy is left. It is latched
-when an approach begins, given once per approach, and never re-lit within a
-second of the previous one: that is what stops the bar reading as a strobe.
+On a stint that needs to save, the cue exists at every braking approach, with
+the lift point scaled by how hard the stop is and how much energy is left. It is
+latched when an approach begins, given once per approach, and never re-lit within
+a second of the previous one: that is what stops the bar reading as a strobe. On
+a nominal lap it is only issued where the 90 km/h arming floor is met, which on
+the supplied traces means the short 14 m marker is suppressed entirely.
 
 Measured across all three HID files (`scripts/hid_replay_check.py`):
 
 | file | cue samples | runs | transitions | on brakes | in <40 m corners |
 | --- | --- | --- | --- | --- | --- |
-| hid_test_1_nominal_push | 9 | 6 | 12 | 0 | 0 |
-| hid_test_2_low_soc_sag | 77 | 28 | 56 | 0 | 0 |
-| hid_test_3_noisy_chatter | 4 | 3 | 6 | 0 | 0 |
+| hid_test_1_nominal_push | 0 | 0 | 0 | 0 | 0 |
+| hid_test_2_low_soc_sag | 64-65 | 24-25 | 48-50 | 0 | 0 |
+| hid_test_3_noisy_chatter | 0 | 0 | 0 | 0 | 0 |
 
-Every cue is two transitions, i.e. one cue per braking zone and no re-lighting;
-`hid_test_2` was 74 transitions in 37 blips before the latching change.
+Every saving cue is two transitions, i.e. one cue per braking approach and no
+re-lighting; `hid_test_2` was 74 transitions in 37 blips before the latching
+change. The nominal-push and noisy laps now show no cue because their 14 m marker
+is at 61-77 km/h, below the 90 km/h arming floor. Enforcing the floor is the
+honest outcome; [judging-readiness.md](judging-readiness.md) records that this
+trades away the per-zone cue on a lap with nothing to save.
 
-### Live judging
+### Replay judging
 
-`WS /api/v1/live` runs the same engine the submission does. The cockpit's Live
-tab joins as a monitor and renders the decision verbatim - headline cue,
-instruction, mode, health. The ESP32 bar in `firmware/` renders the same five
-states over serial or Wi-Fi, animates nothing faster than 1 Hz, and shows a
-static fault pattern when the link goes stale rather than a remembered cue.
-
-Streamed three HID laps at 1x: 626/626 frames each, zero dropped, p99 under 1 ms.
-The sketch itself has not been run on hardware.
+The cockpit has no live mode. It plays the deterministic `/replay` payload at
+10 Hz, and the cockpit and dashboard read the same frames, so the cue a judge
+sees is the cue the recorded run produced. The live WebSocket route, the Live
+tab and the host streaming scripts were removed. The ESP32 sketch is source-only,
+serial-only and has never been compiled or flashed, so it is not part of the
+demo.

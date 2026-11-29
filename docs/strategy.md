@@ -35,8 +35,8 @@ strobes. The filter is the reason the HMI remains stable on the high-IR dataset.
 `LinearEnergyPredictor` extrapolates **energy per metre**, not energy per second:
 
 ```
-slope              = least-squares fit of energy against distance (last 90 s)
-prior              = (soc_start − 5 %) × 5.04 / stint_distance
+slope              = least-squares fit of energy against distance (last 4 km)
+prior              = (soc_start − 13 %) × 5.04 / stint_distance
 rate               = w × slope + (1 − w) × prior,   w = span / (span + 600 m)
 projected_finish   = soc − rate × remaining_distance / 5.04 kWh × 100
 ```
@@ -77,40 +77,32 @@ Status is `OVER_BUDGET` when the deviation exceeds 0.04 kWh, or when the
 projected finish is below the target minus 0.5 %. `UNDER_BUDGET` requires both a
 negative deviation and a projected surplus.
 
-The plan targets **5.0 %** finish SoC: the time-optimal reserve calibrated in the
-challenge brief, plus 3 % of practical margin over the 2 % rule floor.
+The plan targets **13.0 %** finish SoC, the one value in
+`core/constants.py::TARGET_FINISH_SOC_PCT`. It is not the 5 % time-optimal
+calibration: that calibration is a reference stint's finish, whereas the binding
+constraint here is terminal voltage. At 3.4 % SoC the pack still reads ~445 V
+open circuit, but a ~130 A demand through 0.50 ohm sags it below the 392 V
+cutoff. The budget, the predictor's prior, the voltage forecast, the replay's
+`session.budget` and the dashboard all read the same constant, so the displayed
+target cannot disagree with the calculation that produced the cue.
 
 **Replacement point:** implement `evaluate(sample, prediction) -> BudgetState`.
 
 ## 4. Adaptive governor
 
-`EnergyGovernor` turns the budget deviation into one slow number: **how far
-before the next braking zone the driver should lift**.
+`EnergyGovernor` still smooths the cumulative energy deviation and publishes a
+confidence used by the explanation and by lap-to-lap learning:
 
 ```
 excess      = deviation outside a ±0.02 kWh deadband
 trend       = EMA(excess, α = 0.07)                 # ~1.4 s time constant
 confidence  = 0.7 × maturity + 0.3 × stability      # 0 → 1 over ~90 s
-adjustment += clamp(trend × 620 m/kWh × confidence − adjustment,
-                    ±1.4 m per second of race time)
-lift        = clamp(50 m + adjustment, 12 m, 82 m)
 ```
 
-Why each term exists:
-
-| Term | What it prevents |
-| --- | --- |
-| Deadband | Chasing sensor noise and rounding in the 4-decimal kWh channel |
-| EMA trend | Reacting to a single corner or a prediction spike |
-| Confidence scaling | A confident correction before a lap of evidence exists |
-| Slew limit | A cue geometry that jumps between corners |
-| Hard band | Leaving the judged 12–82 m approach window |
-
-Overspending walks the recommendation earlier (more coasting); underspending
-walks it back towards the zone. Because the output is integrated at 1.4 m/s, a
-20 m correction takes about 15 s of race time — gradual by construction, not by
-luck. The dashboard shows the recommendation, the deviation it came from and the
-confidence behind it.
+It no longer owns the lift distance. The planner computes that from the energy
+still to find (§5); the governor's `lift_distance_m` is passed to the planner for
+compatibility but is informational. The dashboard still shows the deviation,
+the governor's confidence and the lift point the planner actually latched.
 
 **Replacement point:** implement `EnergyGovernor.update()`.
 
@@ -119,22 +111,35 @@ confidence behind it.
 `LiftPlanner` converts budget pressure into a spatially valid cue.
 
 ```
-pressure = target_finish_soc − projected_finish_soc
+pressure   = target_finish_soc − projected_finish_soc    (≥ 10 % while critical)
+stock_kwh  = max(0, deviation, pressure) / 100 × 5.04
+coast_kwh  = stock_kwh / laps_left
+metres     = coast_kwh / (power_kw / (1000 × speed_kmh))
+lift_point = 14 m + 0.12 × (speed − reference) + min(metres, 45 m)
 ```
 
-Save-mode is a hysteresis latch: armed at +0.5 % pressure, released only at a
-−6 % surplus. A critical reserve (SoC ≤ 6 % or terminal voltage ≤ 405 V) clamps
-pressure to 10 % so the planner stops trading margin for lap time.
+Save-mode is a hysteresis latch: armed at +0.5 % pressure, released at a −3 %
+surplus. The lift point is latched when an approach begins (a +30 m jump in
+distance-to-brake, a lap wrap or the first packet) and held for that approach,
+so it cannot chase the current distance. The distance is capped inside the judged
+approach window.
 
 A cue is asserted only when **all** of the following hold:
 
 | Condition | Value | Why |
 | --- | --- | --- |
-| Distance to next braking zone | ≤ governor recommendation, inside 12–82 m (6–90 m critical) | the governor owns *how far out*; the planner only checks that a lift is legal |
+| Distance to next braking zone | 10–85 m, and ≤ the latched lift point | judged approach, attributable to a zone |
 | Brake pressure | ≤ 0.5 % | never cue a driver who is already braking |
-| Speed | ≥ 45 km/h (25 km/h critical) | coasting crawls at low speed for no energy benefit |
-| Corner radius | ≥ 45 m | suppress cues where attention is saturated |
-| Minimum dwell | 1.0 s | one sample cannot flicker the HMI |
+| Braking zone | `braking_zone == 0` | the cue is for the approach, not the stop |
+| Speed, arming | ≥ 90 km/h nominal, 40 saving, 45 critical | a marker at 75 km/h is not actionable |
+| Speed, hold | ≥ 60 km/h nominal, 30 critical | a cue already up may ride down the approach, not crawl |
+| Corner radius | ≥ 40 m | suppress cues where attention is saturated |
+| One cue per approach | latched | no re-lighting inside the same zone |
+| Quiet gap | 1.0 s | no strobing after a clear |
+
+Braking, a braking zone, a tight corner and the hold-speed floor clear an active
+cue on the same tick. Everything else is filtered by a 0.7 s dwell and the 1 s
+gap.
 
 **Replacement point:** implement `evaluate(...) -> LiftPlan`. The engine passes
 only filtered telemetry, track context, budget state and the prediction, so a
@@ -147,7 +152,7 @@ lap-time-optimised planner can be dropped in without touching the UI.
 | State | Meaning | Severity | Breathing period |
 | --- | --- | --- | --- |
 | GREEN, off | Push, everything on strategy | 0.0 | none |
-| YELLOW, breathing | Lift and coast (also the critical-reserve lift) | 0.55 | 0.65 s |
+| YELLOW (drawn purple), breathing | Lift and coast (also the critical-reserve lift) | 0.55 | 0.65 s |
 | RED, breathing | Brake now | 0.90 | 0.8 s |
 
 The brake lamp is driven by the track packet, not the energy model: it asserts
@@ -194,14 +199,14 @@ them from `GET /api/v1/strategy`.
 
 | Parameter | Default | Effect |
 | --- | --- | --- |
-| `target_finish_soc_pct` | 5.0 | higher = more margin, slower stint |
+| `target_finish_soc_pct` | 13.0 | higher = more margin, slower stint |
 | `reserve_floor_pct` | 2.0 | rules floor, not a tuning knob |
-| `approach_min_m` / `approach_max_m` | 12 / 82 | lift window |
-| `min_speed_kmh` | 45 | minimum cue speed |
-| `min_corner_radius_m` | 45 | corner suppression |
+| `approach_min_m` / `approach_max_m` | 10 / 85 | judged lift window |
+| `min_speed_kmh` | 90 | nominal arming floor (40 saving, 45 critical) |
+| `min_corner_radius_m` | 40 | corner suppression |
 | `save_enter_pressure_pct` | 0.5 | arm save mode |
-| `save_exit_pressure_pct` | −6.0 | release save mode |
-| `base_lift_m` | 50 | neutral coast distance before adaptation |
+| `save_exit_pressure_pct` | −3.0 | release save mode |
+| `cue_base_m` | 14 | shortest marker before a zone |
 | `deadband_kwh` | 0.02 | deviation the governor ignores |
 | `slew_m_per_s` | 1.4 | maximum adaptation rate |
 | `maturity_s` | 90 | time before the governor trusts itself fully |
@@ -213,17 +218,19 @@ them from `GET /api/v1/strategy`.
 
 ## Measured behaviour
 
-On the reference synthetic stints (`datasets/`, generated from the brief's
-energy totals), the unmanaged flat-out run finishes at **5.5 %** with lift duty
-17 % and about 130 cue activations, against a 0.3 % finish for the unmanaged
-baseline. The time-optimal dataset lands at **5.8 %**; the lift-and-coast and
-noisy datasets need no cue at all because their projections stay above target.
-Exact numbers move with the dataset, because the strategy is a closed loop.
+On the public reference stints in `datasets/` (`test.py`, 22 laps normalised), the
+weighted auto score is **65.18 / 85**, all five scenarios pass the 2 % / 392 V /
+75 kW gates, and the worst terminal voltage is 407.3 V on the time-optimal stint.
+The unmanaged stint finishes at 17.1 % SoC, the two no-save stints hold their
+reference pace at 29.8 %, and the time-optimal stint finishes at 9.7 %. Exact
+numbers move with the dataset because the strategy is a closed loop.
 
-On the unmanaged stint the learner converges: lap 1 is overspent and flagged
-amber, the correction lands, and laps 2-22 finish green with a learned bias
-within ±1 m. Strategy confidence settles around 90 %, limited by the recorded
-driver's lap-to-lap spread rather than by the projection.
+The dashboard replay uses the harness's integration conventions (signed recorded
+energy delta including regen, measured-current voltage input, power-based
+recorded voltage), so for the five stints its energy and finish SoC match
+`test.py` rather than describing a second illustrative model. The HID replays in
+the UI are still closed-loop demonstrations; the HID compliance gate remains the
+open-loop `scripts/hid_replay_check.py`.
 
 ## Known limitations (v2)
 
@@ -273,10 +280,11 @@ resistance and 395.2 V at x1.25, on the time-optimal stint that used to fail.
 
 The cue is now a lift point before every braking zone:
 
-    lift_point = 18 m + 0.12 m/(km/h over reference) + 30 m * need
+    lift_point = 14 m + 0.12 m/(km/h over reference) + this lap's coast budget
 
-`need` is the energy/voltage pressure (0..1 over 20 pp), so a comfortable stint
-gets a short marker at each zone and a short-of-charge stint gets a real coast.
+`this lap's coast budget` is outstanding stock / laps left / (kWh per metre), so
+a comfortable stint gets a short marker where the arming speed allows one and a
+short-of-charge stint gets a real coast.
 Suppression is same-tick: `brake_pct > 0.5`, `braking_zone == 1`, a corner under
 40 m and the hold-speed floor all clear the cue immediately, and dwell only
 filters the on edge and the natural end of a band.
@@ -325,7 +333,11 @@ cleared it. Now:
 * no cue starts within `min_cue_gap_s = 1.0` of the previous one ending, nor
   with less than 0.5 m of runway left.
 
-Measured on the organiser HID laps: `hid_test_2_low_soc_sag.csv` went from 74
-cue transitions (37 separate blips) to 52 (26 cues, exactly two transitions
-each, i.e. one cue per braking zone), with zero samples on the brakes and zero
-inside sub-40 m corners.
+Measured on the supplied HID laps: `hid_test_2_low_soc_sag.csv` went from 74
+cue transitions (37 separate blips) to 48-50 (24-25 cues, exactly two transitions
+each, i.e. one cue per approach), with zero samples on the brakes and zero inside
+sub-40 m corners. The nominal-push and noisy laps now issue **no** cue: their
+14 m marker sits at 61-77 km/h, below the 90 km/h arming floor, so enforcing the
+floor suppresses it rather than firing a cue the driver cannot use. That trade is
+recorded in [judging-readiness.md](judging-readiness.md) rather than claimed as a
+per-zone-cue pass.

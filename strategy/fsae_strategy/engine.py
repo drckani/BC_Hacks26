@@ -38,7 +38,7 @@ from .energy.voltage_model import VoltageConfig, VoltageModel
 from .input.telemetry_filter import FilterConfig, TelemetryFilter
 from .planning.lift_planner import LiftPlanner, PlannerConfig
 
-STRATEGY_VERSION = "1.1.0"
+STRATEGY_VERSION = "1.3.0"
 
 #: Fields the strategy cannot reason without. A packet missing one of these is
 #: degraded; a packet whose value is not a finite number is a fault.

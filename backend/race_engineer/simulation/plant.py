@@ -22,7 +22,6 @@ from fsae_strategy.core.constants import (
     DRAG_AREA_M2,
     GRAVITY_M_S2,
     PACK_CAPACITY_KWH,
-    PACK_CUTOFF_VOLTAGE_V,
     ROLLING_RESISTANCE,
     VEHICLE_MASS_KG,
 )
@@ -70,6 +69,8 @@ class CircuitPlant:
         *,
         ref_speed_kmh: float,
         ref_power_kw: float,
+        ref_energy_delta_kwh: float,
+        measured_current_a: float | None = None,
         throttle_pct: float,
         brake_pct: float,
         grade_pct: float,
@@ -78,10 +79,11 @@ class CircuitPlant:
     ) -> PlantOutput:
         if dt_s <= 0.0:
             # Zero-duration probe: report the current state without integrating.
+            current = 0.0 if measured_current_a is None else measured_current_a
             return PlantOutput(
                 speed_kmh=self._speed_m_s * 3.6,
                 dc_power_kw=0.0,
-                bus_current_a=0.0,
+                bus_current_a=current,
                 bus_voltage_v=self._pack.terminal_voltage(0.0, self._soc_pct),
                 soc_pct=self._soc_pct,
                 cum_energy_kwh=self._energy_kwh,
@@ -94,11 +96,13 @@ class CircuitPlant:
         if braking:
             self._speed_m_s = ref_speed_m_s
             dc_power_kw = 0.0
+            energy_delta_kwh = 0.0
         elif lift_cue and throttle_pct > 5.0:
             self._speed_m_s = max(
                 1.0, self._speed_m_s + self._coast_deceleration(grade_pct) * dt_s
             )
             dc_power_kw = COAST_AUX_POWER_KW
+            energy_delta_kwh = COAST_AUX_POWER_KW * dt_s / 3600.0
         else:
             # First-order tracking of the reference speed keeps the replay
             # readable without pretending to solve tyre dynamics.
@@ -108,11 +112,17 @@ class CircuitPlant:
                 12.0,
                 (VEHICLE_MASS_KG * self._speed_m_s * deficit_m_s / dt_s) / 1000.0,
             )
+            # Signed reference power: regen is part of the recorded energy and
+            # must reduce the pack, exactly as the judging harness integrates it.
             dc_power_kw = min(
-                DC_POWER_LIMIT_KW, max(0.0, ref_power_kw) + 0.15 * catchup_kw
+                DC_POWER_LIMIT_KW, ref_power_kw + 0.15 * catchup_kw
             )
-
-        dc_power_kw = self._limit_by_voltage_floor(dc_power_kw)
+            # Catching up costs extra energy on top of the recorded reference
+            # step. The reference step is per 0.1 s sample, so it is not scaled
+            # by the coast-extended clock.
+            energy_delta_kwh = (
+                ref_energy_delta_kwh + (0.15 * catchup_kw * dt_s) / 3600.0
+            )
 
         speed_ratio = clamp(
             self._speed_m_s / ref_speed_m_s,
@@ -120,7 +130,15 @@ class CircuitPlant:
             1.10,
         )
         elapsed_s = dt_s / speed_ratio
-        energy_delta_kwh = dc_power_kw * elapsed_s / 3600.0
+        # The harness records terminal voltage from the *requested* power at the
+        # soc that entered the step. The measured current is used for the
+        # strategy's voltage input, which is a separate quantity.
+        terminal_v = self._pack.terminal_voltage(dc_power_kw, self._soc_pct)
+        current = (
+            self._pack.pack_current(dc_power_kw, self._soc_pct)
+            if measured_current_a is None
+            else measured_current_a
+        )
         self._energy_kwh += energy_delta_kwh
         self._soc_pct = max(
             0.0, self._soc_pct - (energy_delta_kwh / PACK_CAPACITY_KWH) * 100.0
@@ -129,26 +147,12 @@ class CircuitPlant:
         return PlantOutput(
             speed_kmh=self._speed_m_s * 3.6,
             dc_power_kw=dc_power_kw,
-            bus_current_a=self._pack.pack_current(dc_power_kw, self._soc_pct),
-            bus_voltage_v=self._pack.terminal_voltage(dc_power_kw, self._soc_pct),
+            bus_current_a=current,
+            bus_voltage_v=terminal_v,
             soc_pct=self._soc_pct,
             cum_energy_kwh=self._energy_kwh,
             elapsed_s=elapsed_s,
         )
-
-    def _limit_by_voltage_floor(self, power_kw: float) -> float:
-        """Emulate the BMS power derate as the pack approaches its cutoff.
-
-        Without this the replay can show a terminal voltage far below 392 V,
-        which a real pack cannot deliver: the BMS would trip first.
-        """
-        ocv_v = self._pack.ocv(self._soc_pct)
-        # Keep 3 V in hand so rounding can never draw the trace through the gate.
-        target_v = PACK_CUTOFF_VOLTAGE_V + 3.0
-        headroom_v = max(0.0, ocv_v - target_v)
-        max_current_a = headroom_v / max(self._pack.internal_resistance_ohm, 1e-6)
-        max_power_kw = (target_v * max_current_a) / 1000.0
-        return min(power_kw, max_power_kw)
 
     def _coast_deceleration(self, grade_pct: float) -> float:
         drag_n = 0.5 * AIR_DENSITY_KG_M3 * DRAG_AREA_M2 * self._speed_m_s**2

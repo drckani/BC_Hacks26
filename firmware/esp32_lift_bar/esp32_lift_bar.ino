@@ -2,15 +2,15 @@
  * BC Hacks FSAE EV — driver cue bar (ESP32 Dev Module, WS2812B, optional piezo)
  *
  * The board is a display. It holds no strategy: it reads one short line per
- * decision from the host (firmware/serial_bridge.py, or your own Wi-Fi bridge)
- * and renders it. That keeps the cue in one place — the same StrategyEngine the
+ * decision from the host over the serial link (there is no Wi-Fi code here) and
+ * renders it. That keeps the cue in one place — the same StrategyEngine the
  * judges score — instead of a second implementation on the car.
  *
  * Protocol, one line per decision, 115200 baud, newline terminated:
  *
  *     PUSH        nothing to do                     1 green segment, steady
- *     LIFT:3      lift now (normal)                 3 amber segments, steady
- *     LIFT:5      lift now (urgent, long coast)     5 amber segments, steady
+ *     LIFT:3      lift now (normal)                 3 purple segments, steady
+ *     LIFT:5      lift now (urgent, long coast)     5 purple segments, steady
  *     CRIT        pack reserve / voltage floor      2 red segments, 1 Hz breath
  *     FAULT       sensor unusable, cue not valid    2 red + 2 amber, static
  *     OFF         strategy silent (braking/corner)  all off
@@ -55,7 +55,7 @@ void render(uint32_t now) {
       break;
     case CUE_LIFT: {
       uint8_t n = liftSegments > LED_COUNT ? LED_COUNT : liftSegments;
-      for (uint8_t i = 0; i < n; i++) bar.setPixelColor(i, bar.Color(120, 70, 0));
+      for (uint8_t i = 0; i < n; i++) bar.setPixelColor(i, bar.Color(110, 0, 150));
       break;
     }
     case CUE_CRIT: {

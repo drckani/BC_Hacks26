@@ -10,6 +10,7 @@ serve the first request in about a second instead of fifteen.
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import threading
@@ -17,7 +18,12 @@ from pathlib import Path
 from typing import Any
 
 from ..datasets import DatasetRepository
-from ..simulation.runner import REPLAY_SCHEMA, ReplayBundle, ReplayRunner
+from ..simulation.runner import (
+    REPLAY_SCHEMA,
+    ReplayBundle,
+    ReplayRunner,
+    strategy_descriptor,
+)
 
 DEFAULT_CACHE_DIR = Path(
     os.environ.get("FSAE_REPLAY_CACHE_DIR", Path(__file__).resolve().parents[3] / ".cache" / "replays")
@@ -61,6 +67,18 @@ class ReplayService:
         self._payloads: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._cache_dir = cache_dir if cache_dir is not None else DEFAULT_CACHE_DIR
+        # A replay is only valid for the strategy configuration that built it.
+        # Keying the disk cache by session id alone served yesterday's 5 %
+        # budget next to today's 13 % dashboard after any policy change.
+        descriptor = strategy_descriptor()
+        fingerprint = hashlib.sha1(
+            json.dumps(
+                {"schema": REPLAY_SCHEMA, "strategy": descriptor},
+                sort_keys=True,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()[:12]
+        self._cache_key = fingerprint
 
     @property
     def cache_dir(self) -> Path:
@@ -72,7 +90,7 @@ class ReplayService:
     # ------------------------------------------------------------------ cache
     def _path(self, session_id: str) -> Path:
         safe = "".join(char if char.isalnum() or char in "-_" else "_" for char in session_id)
-        return self._cache_dir / f"{safe}.json.gz"
+        return self._cache_dir / f"{safe}-{self._cache_key}.json.gz"
 
     def _read_disk(self, session_id: str) -> dict[str, Any] | None:
         path = self._path(session_id)

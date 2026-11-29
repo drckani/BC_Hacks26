@@ -11,17 +11,21 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
   const delta = summary.durationS - summary.baselineDurationS;
   const energySaved = summary.baselineEnergyKwh - summary.energyKwh;
   const socGain = summary.finishSocPct - summary.baselineFinishSocPct;
+  const counts = summary.lapStatusCounts;
+  const statusSummary = `${counts.GREEN} green · ${counts.YELLOW} yellow · ${counts.RED} red · ${counts.PARTIAL} partial`;
 
   return (
-    <div className="grid grid-cols-2 gap-px border border-line bg-line md:grid-cols-4">
+    <div className="space-y-1">
+      <div className="eyebrow px-0.5">Stint result — at the flag</div>
+      <div className="grid grid-cols-2 gap-px border border-line bg-line md:grid-cols-4">
       <Metric
-        label="Finish SoC"
+        label="Finish SoC (final)"
         value={formatPercent(summary.finishSocPct)}
         note={`base ${formatPercent(summary.baselineFinishSocPct)}`}
-        tone={summary.finishSocPct >= strategy.limits.minFinishSocPct ? "good" : "bad"}
+        tone={summary.finishSocPct >= strategy.targetFinishSocPct ? "good" : summary.finishSocPct >= strategy.limits.minFinishSocPct ? "warn" : "bad"}
       />
       <Metric
-        label="Energy used"
+        label="Energy used (stint)"
         value={`${formatNumber(summary.energyKwh, 2)} kWh`}
         note={energySaved >= 0 ? `${formatNumber(energySaved, 2)} kWh saved` : `${formatNumber(-energySaved, 2)} kWh more`}
         tone={energySaved >= 0 ? "good" : "warn"}
@@ -35,7 +39,7 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
       <Metric
         label="Lift duty"
         value={formatPercent(summary.liftDutyPct)}
-        note={`${summary.cueCount} cue activations`}
+        note={`${summary.cueCount} cue runs`}
       />
       <Metric
         label="Stint time Δ"
@@ -49,10 +53,16 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
         note={`limit ${formatNumber(strategy.limits.maxDcPowerKw, 0)} kW`}
       />
       <Metric
-        label="Strategy confidence"
+        label="Final strategy confidence"
         value={formatPercent(summary.confidencePct, 0)}
-        note={`${summary.lapsOnPlan} green · ${summary.lapsOffPlan} red`}
+        note={statusSummary}
         tone={summary.confidencePct >= 70 ? "good" : "warn"}
+      />
+      <Metric
+        label="Stint cue compliance"
+        value={formatPercent(summary.compliancePct, 0)}
+        note={`${summary.cuesAnswered}/${summary.cuesIssued} cues answered`}
+        tone={summary.compliancePct >= 80 ? "good" : "warn"}
       />
       <Metric
         label="Finish verdict"
@@ -60,6 +70,7 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
         note={`${formatNumber(summary.averagePaceKmh, 0)} km/h avg pace`}
         tone={summary.canFinish ? "good" : "bad"}
       />
+      </div>
     </div>
   );
 }

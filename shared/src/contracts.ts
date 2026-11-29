@@ -50,7 +50,7 @@ export interface StrategyDescriptor {
   liftBandM: [number, number];
   baseLiftM: number;
   governor: GovernorDescriptor;
-  /** Pulse periods for the amber (lift) and red (brake) cups, in seconds. */
+  /** Pulse periods for the purple (lift) and red (brake) cues, in seconds. */
   cuePulsePeriodsS: [number, number];
   learning: LearningDescriptor;
   availableSessions: { id: string; label: string }[];
@@ -121,8 +121,10 @@ export interface ReplayFrame {
   expectedEnergyKwh: number;
   /** Confidence of the adaptive governor in its own projection (%). */
   confidencePct: number;
-  /** Share of issued cues the recorded driver actually answered (%). */
+  /** Share of issued cues the recorded driver had answered by this frame (%). */
   compliancePct: number;
+  /** Result of the cue that started on this frame; null when no cue starts. */
+  cueObeyed: 0 | 1 | null;
   /** Absolute lap distance of the upcoming braking zone (metres). */
   nextBrakeAtM: number;
   /** 1 when the driver must be on the brakes now (red lamp). */
@@ -139,7 +141,7 @@ export interface ReplayFrame {
   liftPointSettled: boolean;
   /** Push -> lift -> brake -> corner -> push, in that order. */
   drivePhase: "PUSH" | "LIFT" | "BRAKE" | "CORNER";
-  /** The single yellow lamp: 1 only after the lift point and before braking. */
+  /** The single purple lamp: 1 only after the lift point and before braking. */
   driverLift: 0 | 1;
   /** Learned lap-to-lap lift offset (positive = earlier). */
   learnedBiasM: number;
@@ -216,6 +218,8 @@ export interface LapSummary {
   brakeEvents: number;
   strategyChanges: number;
   compliancePct: number;
+  cuesIssued: number;
+  cuesAnswered: number;
   deltaTargetKwh: number;
   status: LapStatus;
   liftTimeline: LiftEvent[];
@@ -270,8 +274,12 @@ export interface ReplaySummary {
   finishVerdict: "PUSH" | "SAVE" | "HOLD" | "CRITICAL";
   canFinish: boolean;
   averagePaceKmh: number;
-  lapsOnPlan: number;
-  lapsOffPlan: number;
+  /** Every lap is in exactly one bucket; the four counts sum to lapCount. */
+  lapStatusCounts: Record<LapStatus, number>;
+  /** Stint-level cue compliance (answered cues / issued cues). */
+  compliancePct: number;
+  cuesAnswered: number;
+  cuesIssued: number;
 }
 
 export interface ReplaySession {

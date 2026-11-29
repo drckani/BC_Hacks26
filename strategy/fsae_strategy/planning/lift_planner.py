@@ -209,7 +209,6 @@ class LiftPlanner:
         # voltage model reports the shortfall in the same units this planner
         # already saves in.
         pressure = max(pressure, voltage_pressure_pp)
-        save_required = self._save_latch.update(pressure, sample.time_s)
 
         window_min, window_max = (
             (cfg.critical_approach_min_m, cfg.critical_approach_max_m)
@@ -228,22 +227,32 @@ class LiftPlanner:
         # car is currently on course to burn over the remaining distance is less
         # than the allowance still unspent, then coasting again cannot help the
         # finish - it can only hand back state of charge the driver will never
-        # get to use. Measured on the official flat-out baseline: laps 1-16 draw
+        # get to use. Measured on the public flat-out baseline: laps 1-16 draw
         # 0.31 kWh each, the last six draw 0.03 kWh in total, so a controller
         # that keeps closing its cumulative deviation over the cheap tail saves
         # 0.7 kWh it never needed and finishes 8 pp above target.
         remaining_allowance_kwh = max(
             0.0, budget.budget_total_kwh - budget.allowed_energy_kwh
         )
+        stint_distance_m = max(1.0, sample.total_laps * LAP_LENGTH_M)
+        stint_progress = clamp(sample.total_distance_m / stint_distance_m, 0.0, 1.0)
         cannot_overspend = (
-            prediction.remaining_energy_kwh <= remaining_allowance_kwh
+            # Do not read a distance channel that is already past the stint (the
+            # HID low-SoC file carries a stale absolute distance) as "the stint
+            # is over" and suppress the critical cue.
+            stint_progress < 0.995
+            and prediction.remaining_energy_kwh <= remaining_allowance_kwh
             and sample.soc_pct > budget.reserve_floor_pct + 2.0
             and voltage_shortfall_v <= 0.0
             and not (critical and sample.soc_pct <= budget.reserve_floor_pct + 5.0)
         )
         if cannot_overspend:
             deficit_pp = 0.0
-            pressure = min(pressure, 0.0)
+            # A stint that can no longer overspend has nothing left to save.
+            # Force the latch below its release threshold instead of leaving it
+            # armed because it entered during the expensive opening laps.
+            pressure = min(pressure, cfg.save_exit_pressure_pct - 1.0)
+        save_required = self._save_latch.update(pressure, sample.time_s)
         if critical and not cannot_overspend:
             arm_speed = cfg.critical_min_speed_kmh
             hold_speed = cfg.critical_hold_speed_kmh
@@ -349,8 +358,8 @@ class LiftPlanner:
         lift_point_m = self._approach_lift_m
         self._last_lift_point_m = lift_point_m
         # Start a cue only at its lift point (or close enough behind it that it
-        # still has runway), continue it until the brake, and give it once per
-        # approach.
+        # still has runway) and only while the arming floor is satisfied,
+        # continue it until the brake, and give it once per approach.
         quiet_enough = (
             self._last_cue_off_s is None
             or sample.time_s - self._last_cue_off_s >= cfg.min_cue_gap_s
@@ -364,6 +373,12 @@ class LiftPlanner:
         keep_running = self._cue_active and dist_to_brake <= lift_point_m
         requested = (
             not self._approach_cue_used
+            # Starting a cue must satisfy the *arming* floor, not only the lower
+            # hold floor: a marker issued at 75 km/h on a comfortable stint is
+            # not advice the driver can act on, and the HID rubric counts it as
+            # a violation. `hold_block` still lets a cue that started at racing
+            # speed ride down the approach.
+            and suppression is None
             and hold_block is None
             and in_window
             and dist_to_brake > 0.0

@@ -1,20 +1,19 @@
 import type { SessionInfo } from "@shared/contracts";
+import logo from "@/assets/volt-logo.svg";
 
 interface AppHeaderProps {
   sessions: SessionInfo[];
   sessionId: string | null;
   onSelectSession: (id: string) => void;
-  view: "split" | "cockpit" | "live";
-  onChangeView: (view: "split" | "cockpit" | "live") => void;
+  view: "split" | "cockpit";
+  onChangeView: (view: "split" | "cockpit") => void;
 }
 
 export function AppHeader({ sessions, sessionId, onSelectSession, view, onChangeView }: AppHeaderProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
-      <div className="flex shrink-0 items-baseline gap-2.5">
-        <span className="whitespace-nowrap text-[13px] font-semibold tracking-[0.16em] text-ink sm:text-[15px] sm:tracking-[0.18em]">
-          RACE ENGINEER
-        </span>
+      <div className="flex shrink-0 items-center gap-2.5">
+        <img src={logo} alt="VOLT" className="h-8 w-auto" />
         <span className="eyebrow hidden whitespace-nowrap xl:inline">FSAE EV · Energy Strategy</span>
       </div>
 
@@ -39,7 +38,7 @@ export function AppHeader({ sessions, sessionId, onSelectSession, view, onChange
       </div>
 
       <div className="flex shrink-0 items-center border border-line bg-panel p-0.5">
-        {(["split", "cockpit", "live"] as const).map((mode) => (
+        {(["split", "cockpit"] as const).map((mode) => (
           <button
             key={mode}
             type="button"
@@ -48,7 +47,7 @@ export function AppHeader({ sessions, sessionId, onSelectSession, view, onChange
               view === mode ? "bg-panel-raised text-ink" : "text-ink-faint hover:text-ink-muted"
             }`}
           >
-            {mode === "split" ? "Split" : mode === "cockpit" ? "Cockpit" : "Live"}
+            {mode === "split" ? "Split" : "Cockpit"}
           </button>
         ))}
       </div>

@@ -47,6 +47,8 @@ class LapSample:
     dist_to_next_brake_m: float = 0.0
     expected_energy_kwh: float = 0.0
     compliance_pct: float = 100.0
+    #: Result for the cue that started on this frame (None when no cue starts).
+    cue_obeyed: bool | None = None
     mode: str = "PUSH"
 
 
@@ -68,6 +70,8 @@ class LapSummary:
     brake_events: int = 0
     strategy_changes: int = 0
     compliance_pct: float = 100.0
+    cues_issued: int = 0
+    cues_answered: int = 0
     delta_target_kwh: float = 0.0
     status: str = "GREEN"
     lift_timeline: tuple[dict[str, Any], ...] = ()
@@ -90,6 +94,8 @@ class LapSummary:
             "brakeEvents": self.brake_events,
             "strategyChanges": self.strategy_changes,
             "compliancePct": round(self.compliance_pct, 1),
+            "cuesIssued": self.cues_issued,
+            "cuesAnswered": self.cues_answered,
             "deltaTargetKwh": round(self.delta_target_kwh, 4),
             "status": self.status,
             "liftTimeline": list(self.lift_timeline),
@@ -137,8 +143,15 @@ class LapAnalyzer:
             )
             energy_kwh = max(0.0, end.cum_energy_kwh - start.cum_energy_kwh)
             delta_target = energy_kwh - planned_kwh
+            # Compliance is a per-cue outcome, not a per-frame average. Each cue
+            # is attributed to the lap whose onset frame raised it; averaging the
+            # running stint figure would make a late missed cue drag every earlier
+            # lap down with it.
+            cue_results = [row.cue_obeyed for row in rows if row.cue_obeyed is not None]
+            cues_answered = sum(1 for result in cue_results if result)
+            cues_issued = len(cue_results)
             compliance = (
-                sum(row.compliance_pct for row in rows) / len(rows) if rows else 100.0
+                100.0 * cues_answered / cues_issued if cues_issued else 100.0
             )
             complete = distance >= 0.85 * LAP_LENGTH_M
             summaries.append(
@@ -163,6 +176,8 @@ class LapAnalyzer:
                     brake_events=brake_events,
                     strategy_changes=strategy_changes,
                     compliance_pct=compliance,
+                    cues_issued=cues_issued,
+                    cues_answered=cues_answered,
                     delta_target_kwh=delta_target,
                     status=self._status(complete, delta_target, compliance),
                     lift_timeline=tuple(timeline),

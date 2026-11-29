@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" role="img" aria-label="VOLT">
+  <!-- Formula car mark, drawn above the wordmark in the livery's green. -->
+  <g fill="none" stroke="#2ee08a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M600 302 H1470" opacity="0.35" />
+    <path d="M610 264 H704 L740 240 H796" />
+    <path d="M704 264 C820 260 892 248 958 228" />
+    <path d="M953 230 C974 190 1012 176 1046 184 C1088 194 1112 216 1126 238" />
+    <path d="M1126 238 C1216 224 1298 218 1392 208" />
+    <path d="M1382 202 H1478 V234 H1402" />
+    <path d="M764 268 C840 282 1148 282 1284 266" />
+    <circle cx="880" cy="264" r="40" />
+    <circle cx="880" cy="264" r="15" />
+    <circle cx="1302" cy="264" r="52" />
+    <circle cx="1302" cy="264" r="19" />
+  </g>
+
+  <!-- Green speed sweep under the mark. -->
+  <path d="M120 472 C 246 448 340 396 470 322" fill="none" stroke="#2ee08a" stroke-width="18" stroke-linecap="round" opacity="0.9" />
+
+  <!-- Wordmark: green V, white OLT. -->
+  <text x="196" y="466" font-family="'Arial Black', Impact, 'Helvetica Neue', sans-serif" font-size="252" font-style="italic" font-weight="900" letter-spacing="4">
+    <tspan fill="#2ee08a">V</tspan><tspan fill="#ffffff">OLT</tspan>
+  </text>
+</svg>

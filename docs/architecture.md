@@ -41,8 +41,8 @@ contract.
 
 A cue without an explanation is unmaintainable at a race weekend. Every branch in
 the planner writes the rule that fired ("save mode armed — waiting for next
-braking approach", "budget above allowance — projected finish 3.4 % < target
-5.0 %"). The dashboard renders it verbatim, so interpretation and implementation
+braking approach", "budget above allowance — projected finish 9.4 % < target
+13.0 %"). The dashboard renders it verbatim, so interpretation and implementation
 cannot drift apart.
 
 ## Backend
@@ -56,15 +56,21 @@ datasets.py            robust CSV ingestion, session catalogue
 ```
 
 The **plant** lives in the backend, not the strategy package, because the
-controller must never depend on the simulator used to evaluate it. Swapping the
-quasi-steady plant for a full lap-time simulation changes one file.
+controller must never depend on the simulator used to evaluate it. It follows
+the judging harness's integration conventions exactly: the recorded signed energy
+delta (including regen) is accumulated, catch-up energy is charged per 0.1 s
+sample, the strategy sees voltage from the measured pack current, and the frame
+records voltage from the requested power. That is why the dashboard's energy and
+finish SoC match `test.py` for the five stints instead of drifting into a
+separate illustrative model.
 
 ### Replay pipeline
 
 1. Load and clean the dataset once (cached per session).
 2. Reset a fresh `StrategyEngine` for the stint.
-3. Step row by row: build the telemetry packet from plant state, call the engine,
-   apply the cue to the plant, record a frame.
+3. Step row by row: build the telemetry packet from plant state plus the row's
+   measured current, call the engine, apply the cue and the row's signed energy
+   delta to the plant, record a frame.
 4. Repeat with the cue forced to zero to produce the unmanaged baseline series.
 5. Attach baseline channels to the frames, run `LapAnalyzer`, serialise.
 

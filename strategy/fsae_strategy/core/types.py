@@ -251,6 +251,11 @@ class StrategyDecision:
     can_finish: bool = True
     finish_verdict: str = "PUSH"
     average_pace_kmh: float = 0.0
+    # --- voltage projection (rules gate on terminal voltage, not only SoC) --
+    projected_min_voltage_v: float = 0.0
+    voltage_margin_v: float = 0.0
+    pack_resistance_ohm: float = 0.0
+    voltage_pressure_pp: float = 0.0
 
     def to_payload(self) -> dict[str, int]:
         """BC Hacks submission contract: ``{"lift_cue": 0 | 1}``."""
@@ -292,4 +297,8 @@ class StrategyDecision:
             "canFinish": self.can_finish,
             "finishVerdict": self.finish_verdict,
             "averagePaceKmh": round(self.average_pace_kmh, 2),
+            "projectedMinVoltageV": round(self.projected_min_voltage_v, 2),
+            "voltageMarginV": round(self.voltage_margin_v, 2),
+            "packResistanceOhm": round(self.pack_resistance_ohm, 3),
+            "voltagePressurePp": round(self.voltage_pressure_pp, 2),
         }

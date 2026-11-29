@@ -78,12 +78,33 @@ class PlannerConfig:
     #: Hard bound on one lap's band. Past this the pace cost outweighs the
     #: energy recovered, so the remaining deficit is carried by later laps.
     max_band_m: float = 130.0
+    #: Higher bound while the pack is voltage-limited: the constraint there is a
+    #: terminal-voltage dip, and the only way to buy headroom is to arrive at
+    #: that dip with more charge in the pack.
+    max_band_voltage_m: float = 190.0
+    #: Metres of extra coast band per volt the projected minimum terminal voltage
+    #: is short of the margin. Volts, not SoC points, because that is the unit the
+    #: gate is written in and the two are only loosely coupled at the bottom of
+    #: the pack curve. Measured on the official time-optimal stint: 8 m/V takes a
+    #: 5 V shortfall to ~85 m of coast, and the 18 V shortfall of a 25 %-worse
+    #: pack to the 190 m ceiling, which is where the dip actually clears.
+    band_m_per_volt: float = 8.0
     #: Deficit below this is noise; the lap coasts to the plan, not past it.
     deadband_pp: float = 0.5
     #: Resolution of the learned "where is coasting cheap" map.
     bucket_m: float = 25.0
     #: EMA coefficient for the per-bucket throttle observation.
     throttle_alpha: float = 0.05
+    #: When the pack is voltage-limited the band is aimed at the highest-power
+    #: stretch of the lap instead of the cheapest one. Peak power is what sets
+    #: the terminal-voltage dip, so lifting there is worth more than the extra
+    #: lap time costs; the hysteresis below keeps the aim from flapping.
+    voltage_pressure_enter_pp: float = 1.0
+    voltage_pressure_exit_pp: float = 0.3
+    #: Aim the band at the highest-power stretch (rather than the cheapest) while
+    #: voltage-limited. Costs lap time, so it can be switched off independently of
+    #: the band length.
+    voltage_placement: bool = True
 
 
 class LiftPlanner:
@@ -112,6 +133,10 @@ class LiftPlanner:
         self._last_window: tuple[int, int] | None = None
         #: Per-bucket mean throttle learned from the driver, indexed by distance.
         self._throttle: list[float | None] = [None] * self._bucket_count
+        #: Per-bucket mean DC power (kW), used to aim the band at the dip.
+        self._power: list[float | None] = [None] * self._bucket_count
+        #: Hysteresis: is the pack voltage-limited right now?
+        self._voltage_limited = False
         #: Fraction of visits on which a band could legally have started here.
         self._armable: list[float] = [0.0] * self._bucket_count
         #: Bucket the band should start in, chosen at each lap boundary.
@@ -133,6 +158,8 @@ class LiftPlanner:
         prediction: EnergyPrediction,
         critical: bool,
         lift_distance_m: float | None = None,
+        voltage_pressure_pp: float = 0.0,
+        voltage_shortfall_v: float = 0.0,
     ) -> LiftPlan:
         cfg = self._config
         self._observe(sample, track)
@@ -142,6 +169,17 @@ class LiftPlanner:
             # A depleted pack overrides a comfortable projection: the cost of
             # stopping on track is far larger than a few seconds of lap time.
             pressure = max(pressure, 10.0)
+        # Terminal voltage is a separate gate from state of charge, and the
+        # voltage model reports the shortfall in the same units this planner
+        # already saves in, so a sagging pack simply asks for a longer band.
+        pressure = max(pressure, voltage_pressure_pp)
+        # Latch which constraint is binding. The band's *placement* follows it:
+        # an energy-limited stint coasts where throttle is lightest, a
+        # voltage-limited one lifts over the peak-power stretch that sets the dip.
+        if voltage_shortfall_v > 1.0 or voltage_pressure_pp >= cfg.voltage_pressure_enter_pp:
+            self._voltage_limited = True
+        elif voltage_shortfall_v <= -2.0 and voltage_pressure_pp <= cfg.voltage_pressure_exit_pp:
+            self._voltage_limited = False
         save_required = self._save_latch.update(pressure, sample.time_s)
 
         window_min, window_max = (
@@ -165,7 +203,12 @@ class LiftPlanner:
         # loss, which is exactly how a stint that only had to find 4 % of SoC
         # ended up 7 % over its reserve.
         ahead_of_plan = deviation_pp < -cfg.deadband_pp and pressure < 0.0
-        band_m = self._band_length_m(deficit_pp, ahead_of_plan=ahead_of_plan)
+        band_m = self._band_length_m(
+            deficit_pp,
+            ahead_of_plan=ahead_of_plan,
+            voltage_limited=self._voltage_limited,
+            voltage_shortfall_v=voltage_shortfall_v,
+        )
         suppression = self._suppression_reason(
             sample=sample, track=track, min_speed=min_speed
         )
@@ -212,7 +255,14 @@ class LiftPlanner:
         )
 
     # ------------------------------------------------------------------ internals
-    def _band_length_m(self, deficit_pp: float, *, ahead_of_plan: bool) -> float:
+    def _band_length_m(
+        self,
+        deficit_pp: float,
+        *,
+        ahead_of_plan: bool,
+        voltage_limited: bool = False,
+        voltage_shortfall_v: float = 0.0,
+    ) -> float:
         """Coast distance for this lap.
 
         Every lap carries the probe band, which is the least coasting that still
@@ -225,10 +275,12 @@ class LiftPlanner:
         cfg = self._config
         if ahead_of_plan:
             return 0.0
+        ceiling = cfg.max_band_voltage_m if voltage_limited else cfg.max_band_m
+        voltage_band_m = max(0.0, voltage_shortfall_v) * cfg.band_m_per_volt
         return clamp(
-            cfg.probe_band_m + deficit_pp * cfg.band_m_per_pp,
+            cfg.probe_band_m + deficit_pp * cfg.band_m_per_pp + voltage_band_m,
             cfg.probe_band_m,
-            cfg.max_band_m,
+            ceiling,
         )
 
     def _lap_distance(self, sample: TelemetrySample) -> float:
@@ -260,6 +312,14 @@ class LiftPlanner:
             self._throttle[bucket] = (
                 throttle if previous is None else previous + alpha * (throttle - previous)
             )
+        power_kw = max(0.0, float(sample.bus_voltage_v)) * max(0.0, float(sample.bus_current_a)) / 1000.0
+        if math.isfinite(power_kw):
+            previous_power = self._power[bucket]
+            self._power[bucket] = (
+                power_kw
+                if previous_power is None
+                else previous_power + alpha * (power_kw - previous_power)
+            )
         legal = (
             self._config.approach_min_m
             <= track.dist_to_next_brake_m
@@ -289,16 +349,35 @@ class LiftPlanner:
         self._last_lap_distance_m = distance
 
     def _cheapest_bucket(self) -> int | None:
-        """Cheapest bucket where a band could legally start, else None.
+        """The bucket this lap's band should start in, else None.
 
         Buckets that are rarely legal to start from are excluded rather than
         penalised: a start point that is never used contributes nothing, and
         keeping it in the ranking only distorts the choice.
+
+        Two objectives, chosen by which constraint is binding:
+
+          * energy-limited (the normal case) -- start where the driver is least
+            on the throttle. Coasting there costs the least lap time per kWh.
+          * voltage-limited -- start where the *power* is highest. The terminal
+            voltage dip is set by peak current at the lowest state of charge,
+            and no amount of coasting at a light-throttle point moves it.
         """
+        armable = [index for index in range(self._bucket_count) if self._armable[index] >= 0.5]
+        if not armable:
+            return None
+        if self._voltage_limited and self._config.voltage_placement:
+            powered = [
+                (value, index)
+                for index in armable
+                if (value := self._power[index]) is not None
+            ]
+            if powered:
+                return max(powered)[1]
         known = [
             (value, index)
-            for index, value in enumerate(self._throttle)
-            if value is not None and self._armable[index] >= 0.5
+            for index in armable
+            if (value := self._throttle[index]) is not None
         ]
         if not known:
             return None

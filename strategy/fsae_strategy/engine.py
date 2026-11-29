@@ -33,6 +33,7 @@ from .core.types import (
 )
 from .energy.budget import BudgetPolicy, EnergyBudgetManager
 from .energy.predictor import LinearEnergyPredictor, PredictorConfig
+from .energy.voltage_model import VoltageConfig, VoltageModel
 from .input.telemetry_filter import FilterConfig, TelemetryFilter
 from .planning.lift_planner import LiftPlanner, PlannerConfig
 
@@ -50,6 +51,7 @@ class StrategyConfig:
     governor: GovernorConfig = GovernorConfig()
     driver: DriverStatePolicy = DriverStatePolicy()
     learning: LearningConfig = LearningConfig()
+    voltage: VoltageConfig = VoltageConfig()
     control_period_s: float = CONTROL_PERIOD_S
 
 
@@ -69,6 +71,7 @@ class StrategyEngine:
         self._planner = LiftPlanner(self._config.planner)
         self._governor = EnergyGovernor(self._config.governor)
         self._learner = LapLearner(self._config.learning)
+        self._voltage = VoltageModel(self._config.voltage)
         self._driver = DriverStateResolver(self._config.driver)
         self._last_time_s: float | None = None
         self._last_lap = 0
@@ -85,6 +88,7 @@ class StrategyEngine:
         self._planner.reset()
         self._governor.reset()
         self._learner.reset()
+        self._voltage.reset()
         self._last_time_s = None
         self._last_lap = 0
 
@@ -100,6 +104,11 @@ class StrategyEngine:
         filtered = self._filter.update(sample)
         prediction = self._predictor.predict(sample)
         budget = self._budget.evaluate(sample, prediction)
+        # The pack's measured sag is folded in before the critical verdict so a
+        # stint that is about to dip under the voltage floor is treated exactly
+        # like one that is about to run out of charge.
+        self._voltage.update(sample)
+        voltage = self._voltage.project(sample, prediction.projected_finish_soc_pct)
 
         # A projection that lands under the rules-mandated reserve is just as
         # critical as a low pack right now: waiting until the SoC actually
@@ -108,6 +117,7 @@ class StrategyEngine:
             sample.soc_pct <= self._config.driver.critical_soc_pct
             or filtered.voltage_v <= self._config.driver.critical_voltage_v
             or prediction.projected_finish_soc_pct < budget.reserve_floor_pct
+            or voltage.critical
         )
         # The governor turns actual-vs-expected energy into how far before the
         # next braking zone the driver should lift. It is updated after the
@@ -132,6 +142,8 @@ class StrategyEngine:
             prediction=prediction,
             critical=critical,
             lift_distance_m=governor.lift_distance_m,
+            voltage_pressure_pp=voltage.pressure_pp,
+            voltage_shortfall_v=voltage.shortfall_v,
         )
 
         # The curb/brake lamp has its own meaning: it is only red when the
@@ -248,6 +260,10 @@ class StrategyEngine:
             can_finish=can_finish,
             finish_verdict=finish_verdict,
             average_pace_kmh=average_pace_kmh,
+            projected_min_voltage_v=voltage.projected_min_voltage_v,
+            voltage_margin_v=voltage.margin_v,
+            pack_resistance_ohm=voltage.resistance_ohm,
+            voltage_pressure_pp=voltage.pressure_pp,
         )
 
     def _brake_required(self, sample: TelemetrySample, track: TrackSample) -> bool:

@@ -40,3 +40,36 @@ AIR_DENSITY_KG_M3 = 1.225
 DRAG_AREA_M2 = 1.15
 ROLLING_RESISTANCE = 0.015
 GRAVITY_M_S2 = 9.81
+
+# --- Pack voltage characteristic -------------------------------------------
+#: Open-circuit voltage against state of charge, from the pack datasheet
+#: (140s2p Molicel P50B: 2.80 V/cell at 0 % = 392 V, 4.20 V/cell at 100 % = 588 V).
+#: The rules gate on *terminal* voltage, so the planner needs the open-circuit
+#: curve to separate "the pack is empty" from "the pack is sagging under load".
+PACK_OCV_SOC_BREAKPOINTS = (0.0, 5.0, 15.0, 50.0, 85.0, 100.0)
+PACK_OCV_VOLTAGE_BREAKPOINTS = (392.0, 448.0, 476.0, 508.0, 556.0, 588.0)
+
+
+def open_circuit_voltage(soc_pct: float) -> float:
+    """Piecewise-linear pack open-circuit voltage for a state of charge."""
+    soc = 0.0 if soc_pct != soc_pct else min(100.0, max(0.0, soc_pct))
+    points = PACK_OCV_SOC_BREAKPOINTS
+    volts = PACK_OCV_VOLTAGE_BREAKPOINTS
+    if soc <= points[0]:
+        return volts[0]
+    if soc >= points[-1]:
+        return volts[-1]
+    for index in range(1, len(points)):
+        if soc <= points[index]:
+            span = points[index] - points[index - 1]
+            ratio = (soc - points[index - 1]) / span if span > 0 else 0.0
+            return volts[index - 1] + (volts[index] - volts[index - 1]) * ratio
+    return volts[-1]
+
+
+def open_circuit_slope(soc_pct: float) -> float:
+    """dV/dSoC in volts per percentage point, used to price a voltage shortfall."""
+    soc = min(99.0, max(1.0, soc_pct))
+    high = open_circuit_voltage(soc + 1.0)
+    low = open_circuit_voltage(soc - 1.0)
+    return max(0.5, (high - low) / 2.0)

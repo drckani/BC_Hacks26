@@ -28,10 +28,15 @@ def _env_origins(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
 @dataclass(frozen=True, slots=True)
 class Settings:
     datasets_dir: Path = field(default_factory=lambda: _env_path("FSAE_DATASETS_DIR", REPO_ROOT / "datasets"))
-    #: The API is read-only telemetry replay; wildcard CORS keeps the Vite
-    #: dev-server preview and a future pit-wall client simple to run locally.
+    #: Browser origins allowed to call the API. A wildcard is wrong even for a
+    #: read-only replay API: it lets any page on the pit-wall laptop read the
+    #: team telemetry. The default is the local dev-server origin; set
+    #: FSAE_CORS_ORIGINS (comma separated) for a real deployment.
     allowed_origins: tuple[str, ...] = field(
-        default_factory=lambda: _env_origins("FSAE_CORS_ORIGINS", ("*",))
+        default_factory=lambda: _env_origins(
+            "FSAE_CORS_ORIGINS",
+            ("http://localhost:3000", "http://127.0.0.1:3000"),
+        )
     )
     api_prefix: str = "/api/v1"
 

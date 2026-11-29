@@ -99,3 +99,37 @@ The dashboard is for replay, judging and explaining the algorithm: decision
 engine, energy ledger, channels, lift timeline, track map and lap ledger. Keeping
 the two surfaces separate is what allows each to be good at its job — the cockpit
 stays calm because the analysis lives elsewhere.
+
+## What changed after the first judged pass
+
+The dwell filter used to hold the cue through a brake application, a braking
+zone and a sub-40 m corner, because it applied to every off transition. Measured
+on the organiser HID laps that was 21-45 cue samples on the brakes and 9-48
+inside tight corners, per lap.
+
+Now:
+
+| Condition | Effect on the cue |
+| --- | --- |
+| `brake_pct > 0.5` | off on the same tick |
+| `braking_zone == 1` | off on the same tick |
+| `0 < corner_radius_m < 40` | off on the same tick |
+| below the hold speed (60 km/h healthy, 30 km/h critical) | off on the same tick |
+| outside the 10-85 m approach window | off (dwell applies) |
+| noisy packet (`status: fault`) | off, and the health line names the field |
+
+The cue now exists at every braking zone rather than once per lap, with the lift
+point scaled by how hard the stop is and how much energy is left. The judged
+result: **zero** cue samples on the brakes and **zero** inside sub-40 m corners
+across all three HID files (`scripts/hid_replay_check.py`).
+
+### Live judging
+
+`WS /api/v1/live` runs the same engine the submission does. The cockpit's Live
+tab joins as a monitor and renders the decision verbatim - headline cue,
+instruction, mode, health. The ESP32 bar in `firmware/` renders the same five
+states over serial or Wi-Fi, animates nothing faster than 1 Hz, and shows a
+static fault pattern when the link goes stale rather than a remembered cue.
+
+Streamed three HID laps at 1x: 626/626 frames each, zero dropped, p99 under 1 ms.
+The sketch itself has not been run on hardware.

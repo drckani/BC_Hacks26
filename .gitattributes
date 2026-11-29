@@ -1,0 +1,5 @@
+# The organiser CSVs must stay byte-for-byte what they were published as, and
+# their numeric content is untouchable (see the judging brief). Forcing them to
+# binary text mode stops Git rewriting CRLF/LF on checkout, which is the only
+# change that has ever been made to these files in this repository.
+datasets/*.csv -text

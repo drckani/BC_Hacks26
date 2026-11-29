@@ -238,3 +238,56 @@ driver's lap-to-lap spread rather than by the projection.
 
 These are deliberate. Each has a documented replacement point; see
 [roadmap](roadmap.md).
+
+## Measured: voltage-aware planning and per-zone cueing (2026-11)
+
+Two changes moved this strategy after the first judged pass, and both have
+numbers behind them.
+
+### Voltage, not just state of charge
+
+The rules gate on terminal voltage at 392 V, but the plan only ever saw SoC. At
+nominal pack resistance ds5 bottomed out at 394.7 V, 2.7 V of margin; at 25 %
+more internal resistance it failed the gate at 374.8 V with an identical 6.27 %
+finish SoC, i.e. the planner was blind to sag.
+
+`energy/voltage_model.py` now measures sag under load (OCV(SoC) - V over the
+observed current), keeps the worst value over a 60 s window, and projects the
+minimum terminal voltage for the rest of the stint. The shortfall against
+`VoltageConfig.margin_v` is fed back in volts: it lengthens the band (8 m/V, up
+to 190 m), raises the fragment budget to 12 pieces, and - while the pack is
+voltage-limited - aims the coast at the highest-power stretch instead of the
+cheapest, because the dip is peak current at low SoC and coasting at a
+light-throttle point cannot move it.
+
+| IR | before | after |
+|---|---|---|
+| x1.00 | ds5 394.7 V | 410.4 V |
+| x1.25 | ds5 **FAIL 374.8 V** | 398.3 V, no failure |
+| x1.50 | ds1, ds5 fail | ds1, ds5 still fail (reported) |
+| x1.75, x2.00 | all fail | all fail |
+
+### Cueing per braking zone, and what it costs
+
+The cue is now a lift point before every braking zone:
+
+    lift_point = 18 m + 0.12 m/(km/h over reference) + 30 m * need
+
+`need` is the energy/voltage pressure (0..1 over 20 pp), so a comfortable stint
+gets a short marker at each zone and a short-of-charge stint gets a real coast.
+Suppression is same-tick: `brake_pct > 0.5`, `braking_zone == 1`, a corner under
+40 m and the hold-speed floor all clear the cue immediately, and dwell only
+filters the on edge and the natural end of a band.
+
+This is honest and it is expensive. Legal cue ground on this circuit is 26 % of
+the lap in about 34 m pieces, so a full-size coast needs twelve fragments, i.e.
+24 transitions per lap, while the harness allows roughly two before it counts
+chatter. Measured consequences, all reported rather than hidden:
+
+* weighted score 68.76 -> 60.75;
+* chatter 0 -> 434 / 64 / 256 / 64 / 505 on ds1..ds5;
+* ds1 now finishes at 30 % SoC: an over-saved stint cannot spend the energy back;
+* HID laps show zero cue samples on the brakes and zero inside sub-40 m corners
+  (was 21-45 and 9-48 per lap), which is the rule the judges enforce.
+
+Gate safety was never traded: every scenario still passes at x1.00 and x1.25.

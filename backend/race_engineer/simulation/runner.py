@@ -223,6 +223,7 @@ class ReplayRunner:
                     decision=decision,
                     g_long=g_long,
                     track_length_m=track.length_m,
+                    last_lap=dataset.start_lap + dataset.lap_count - 1,
                 )
             )
         return frames
@@ -242,6 +243,7 @@ class ReplayRunner:
         decision: StrategyDecision | None,
         g_long: float = 0.0,
         track_length_m: float = 0.0,
+        last_lap: int = 1,
     ) -> dict[str, Any]:
         if decision is not None:
             mode = decision.mode.value
@@ -367,6 +369,7 @@ class ReplayRunner:
             "cornerDeltaKwh": 0.0,
             "cornerCompliancePct": 100.0,
             "cornerDistanceM": 0.0,
+            "lapsRemaining": max(0, last_lap - lap + 1),
         }
 
     @staticmethod

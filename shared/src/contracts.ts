@@ -157,6 +157,8 @@ export interface ReplayFrame {
   cornerCompliancePct: number;
   /** Metres travelled since that corner ended. */
   cornerDistanceM: number;
+  /** Laps still to run, including the current one. */
+  lapsRemaining: number;
 }
 
 export interface EnergyBudget {

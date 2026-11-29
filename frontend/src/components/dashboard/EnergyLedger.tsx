@@ -77,6 +77,7 @@ export function EnergyLedger({ frame, budget, strategy }: EnergyLedgerProps) {
         <Stat label="Energy / lap" value={`${formatNumber(frame.energyPerLapKwh, 3)} kWh`} note="allowance per lap" />
         <Stat label="This lap delta" value={formatSigned(frame.lapDeltaKwh, 3, " kWh")} tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"} note={`${frame.learningStatus.toLowerCase().replace("_", " ")}`} />
         <Stat label="Learned lift offset" value={formatSigned(frame.learnedBiasM, 0, " m")} note={`streak ${frame.learningStreak}`} />
+        <Stat label="Laps remaining" value={String(frame.lapsRemaining)} note={`${formatNumber(frame.energyPerLapKwh, 3)} kWh per lap`} />
         <Stat label="Driver compliance" value={formatPercent(frame.compliancePct, 0)} tone={frame.compliancePct >= 80 ? "text-accent" : "text-caution"} note="cues answered" />
         <Stat label="Strategy confidence" value={formatPercent(frame.confidencePct, 0)} tone={frame.confidencePct >= 70 ? "text-ink" : "text-caution"} note="governor maturity" />
         <Stat label="Pack voltage" value={metricOrUnavailable(frame.voltageV, " V", 1)} note={`${formatNumber(frame.currentA, 0)} A · ${formatNumber(frame.powerKw, 1)} kW`} />

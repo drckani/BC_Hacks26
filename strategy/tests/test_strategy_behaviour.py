@@ -120,24 +120,37 @@ def test_planning_target_is_one_value_for_budget_and_explanation() -> None:
     assert TARGET_FINISH_SOC_PCT == 13.0
 
 
-def test_planner_does_not_arm_a_nominal_cue_below_the_arming_speed() -> None:
-    """A no-saving stint may not start a cue at 85 km/h, only above the floor."""
+def test_planner_arms_a_lift_before_every_braking_zone() -> None:
+    """Even with nothing to save, every approach gets a lift before the brake.
 
-    def plan(speed_kmh: float):
+    The organiser's nominal-push lap never exceeds 88 km/h in an approach, so a
+    racing-speed gate suppressed every cue; the lift now arms at the absolute
+    floor and hands over to the brake lamp before the zone.
+    """
+
+    def plan(speed_kmh: float, dist_to_brake_m: float):
         return LiftPlanner().evaluate(
             sample=_sample(speed_kmh=speed_kmh),
             track=TrackSample(
-                dist_to_next_brake_m=14.0, corner_radius_m=300.0, ref_speed_kmh=70.0
+                dist_to_next_brake_m=dist_to_brake_m,
+                corner_radius_m=300.0,
+                ref_speed_kmh=70.0,
             ),
             budget=_budget(BudgetStatus.ON_TARGET),
             prediction=_prediction(20.0),
             critical=False,
         )
 
-    slow = plan(85.0)
-    assert slow.save_required is False
-    assert slow.lift_active is False
-    assert plan(95.0).lift_active is True
+    approach = plan(85.0, 20.0)
+    assert approach.save_required is False
+    assert approach.lift_active is True
+    assert approach.lift_point_m > 12.0
+    assert approach.dist_to_lift_point_m <= 0.0
+
+    # It is handed over to the brake before the zone, not left on under it.
+    assert plan(85.0, 10.0).lift_active is False
+    # And it never arms below the absolute floor the rubric allows.
+    assert plan(25.0, 20.0).lift_active is False
 
 
 def test_save_mode_releases_once_the_stint_cannot_overspend() -> None:

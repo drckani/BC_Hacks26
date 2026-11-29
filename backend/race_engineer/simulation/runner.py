@@ -303,6 +303,10 @@ class ReplayRunner:
             expected = decision.expected_energy_kwh
             confidence = decision.confidence_pct
             brake_cue = 1 if decision.brake_cue else 0
+            drive_phase = decision.drive_phase
+            driver_lift = 1 if decision.driver_lift else 0
+            lift_lead = decision.lift_lead_m
+            dist_to_lift_point = decision.dist_to_lift_point_m
             learned_bias = decision.learned_bias_m
             lap_planned = decision.lap_planned_kwh
             lap_actual = decision.lap_actual_kwh
@@ -328,6 +332,8 @@ class ReplayRunner:
             budget_status, save_required, in_window = "ON_TARGET", False, False
             lift_distance = remaining_lift = deficit = expected = confidence = 0.0
             brake_cue = 0
+            drive_phase, driver_lift = "PUSH", 0
+            lift_lead = dist_to_lift_point = 0.0
             learned_bias = lap_planned = lap_actual = lap_delta = 0.0
             learning_streak = 0
             learning_status, learning_adjustment, learning_confidence = "ON_PLAN", 0.0, 0.0
@@ -390,6 +396,13 @@ class ReplayRunner:
                 (lap_distance_m + track_sample.dist_to_next_brake_m) % max(1.0, track_length_m), 1
             ),
             "brakeCue": brake_cue,
+            "drivePhase": drive_phase,
+            "driverLift": driver_lift,
+            "liftLeadM": _round(lift_lead, 1),
+            "distToLiftPointM": _round(dist_to_lift_point, 1),
+            "liftPointOffsetM": 0.0,
+            "liftPointLaps": 0,
+            "liftPointSettled": False,
             "learnedBiasM": _round(learned_bias, 1),
             "lapPlannedKwh": _round(lap_planned, 4),
             "lapActualKwh": _round(lap_actual, 4),

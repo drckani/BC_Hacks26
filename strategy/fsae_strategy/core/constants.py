@@ -17,6 +17,13 @@ LAP_LENGTH_M = 993.85
 CONTROL_RATE_HZ = 10.0
 CONTROL_PERIOD_S = 1.0 / CONTROL_RATE_HZ
 
+#: Distance before a braking zone at which the brake lamp takes over. The lift
+#: opens earlier than this and is handed over to the brake here, so the driver
+#: is always told to lift before being told to brake. The planner and the brake
+#: lamp read this one value; two copies drifted apart is how the lift cue ended
+#: up aimed at the inside of the brake window.
+BRAKE_CUE_LEAD_M = 12.0
+
 # --- Accumulator (140s2p Molicel P50B, 5.04 kWh nominal) --------------------
 PACK_CAPACITY_KWH = 5.04
 PACK_MAX_VOLTAGE_V = 588.0

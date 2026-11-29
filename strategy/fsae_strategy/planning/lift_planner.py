@@ -39,7 +39,7 @@ import math
 from dataclasses import dataclass
 
 from ..control.hysteresis import HysteresisConfig, HysteresisController
-from ..core.constants import LAP_LENGTH_M, PACK_CAPACITY_KWH
+from ..core.constants import BRAKE_CUE_LEAD_M, LAP_LENGTH_M, PACK_CAPACITY_KWH
 from ..core.types import (
     BudgetState,
     EnergyPrediction,
@@ -59,9 +59,12 @@ class PlannerConfig:
     #: Critical reserves may arm slightly earlier, still inside the judged band.
     critical_approach_min_m: float = 10.0
     critical_approach_max_m: float = 85.0
-    #: Arming floor on a stint that needs no saving: the cue may only start at
-    #: racing speed, so a nominal lap shows an approach cue and nothing else.
-    min_speed_kmh: float = 90.0
+    #: Arming floor on a stint that needs no saving. This is the absolute floor
+    #: the cue is held to, not a racing-speed gate: measured on the organiser's
+    #: nominal-push and noisy laps, the car is at 52-88 km/h in *every* braking
+    #: approach, so any floor above that suppressed the whole cue and the driver
+    #: went from push straight to brake. Every braking zone now gets its lift.
+    min_speed_kmh: float = 30.0
     #: Arming floor once the stint has to find energy or voltage headroom. Only
     #: ~2-3 % of this track is at 90 km/h outside braking zones and tight
     #: corners, which is not enough ground to deliver the coast a low pack needs,
@@ -70,17 +73,18 @@ class PlannerConfig:
     save_min_speed_kmh: float = 40.0
     critical_min_speed_kmh: float = 45.0
     #: Holding floor. Once a lift is armed the cue may continue as the car slows
-    #: into the approach, but not below this: the rubric asks for no cue at low
-    #: speed, and below 60 km/h "coast now" is not advice a driver can act on.
-    #: Critical packs keep a lower floor, because protecting the pack outranks a
+    #: into the approach, but not below the rubric's 30 km/h absolute floor. It
+    #: has to equal the arming floor: a higher hold speed cleared the cue on the
+    #: same tick it was armed, which is why the approach was left with no lift.
+    #: Critical packs keep the same floor, because protecting the pack outranks a
     #: clean demo.
-    hold_speed_kmh: float = 60.0
+    hold_speed_kmh: float = 30.0
     critical_hold_speed_kmh: float = 30.0
-    #: Shortest lift point, in metres before the braking zone. This is the
-    #: "optimal lift point" nudge that survives on a stint with nothing to save:
-    #: enough distance that the driver can react and still arrive at the brakes
-    #: without a spike in current.
-    cue_base_m: float = 14.0
+    #: Shortest lift point, in metres before the braking zone. It has to sit
+    #: outside the brake lamp's lead (12 m) with enough runway for the foot to
+    #: come off before the pedal goes on, and inside the judged 15-35 m band.
+    #: 22 m gives ~10 m of coast before the brake call at racing speed.
+    cue_base_m: float = 22.0
     #: Extra lift distance per km/h above the reference speed. A hairpin taken
     #: from 90 km/h gets materially more warning than a fast kink taken from
     #: 3 km/h over reference, which is what makes the big stops and the hairpins
@@ -92,6 +96,10 @@ class PlannerConfig:
     cue_pressure_extra_m: float = 45.0
     #: Suppress arming when the car is already cornering hard.
     min_corner_radius_m: float = 40.0
+    #: Where the lift cue hands over to the brake lamp. The planner clears its
+    #: cue here on the same tick, so the driver sees lift -> brake and never two
+    #: instructions at once.
+    brake_lead_m: float = BRAKE_CUE_LEAD_M
     #: Minimum time a cue stays asserted when nothing suppresses it. This filters
     #: the on edge and the natural end of a lift only: a brake application, a
     #: braking zone, a tight corner or the hold-speed floor clears the cue on the
@@ -368,9 +376,13 @@ class LiftPlanner:
             not self._cue_active
             and quiet_enough
             and dist_to_brake <= lift_point_m
-            and dist_to_brake > window_min + cfg.min_cue_run_m
+            and dist_to_brake > cfg.brake_lead_m + cfg.min_cue_run_m
         )
-        keep_running = self._cue_active and dist_to_brake <= lift_point_m
+        # The lift runs from its point down to the brake lamp's own lead. The
+        # handover is a hard clear: past this the lamp is red, and a purple cue
+        # still breathing at 8 m would be telling the driver two things at once.
+        keep_running = self._cue_active and dist_to_brake > cfg.brake_lead_m
+        brake_handover = 0.0 < dist_to_brake <= cfg.brake_lead_m
         requested = (
             not self._approach_cue_used
             # Starting a cue must satisfy the *arming* floor, not only the lower
@@ -385,7 +397,11 @@ class LiftPlanner:
             and (start_here or keep_running)
         )
         was_active = self._cue_active
-        self._update_cue(requested, sample.time_s, hard_clear=hold_block is not None)
+        self._update_cue(
+            requested,
+            sample.time_s,
+            hard_clear=hold_block is not None or brake_handover,
+        )
         if was_active and not self._cue_active:
             self._approach_cue_used = True
             self._last_cue_off_s = sample.time_s
@@ -446,6 +462,10 @@ class LiftPlanner:
             reason=reason,
             lift_distance_m=clamp(dist_to_brake, 0.0, window_max),
             remaining_lift_m=dist_to_brake if self._cue_active else 0.0,
+            # The latched lead for this approach, and how much of it is left.
+            # These are the numbers the wheel prints and the replay publishes.
+            lift_point_m=band_m,
+            dist_to_lift_point_m=dist_to_brake - band_m,
         )
 
     # ------------------------------------------------------------------ internals

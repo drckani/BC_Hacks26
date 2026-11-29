@@ -102,18 +102,19 @@ def test_finish_target_is_the_same_in_descriptor_and_replay(client: TestClient) 
 def test_replay_matches_the_judging_harness_for_lift_coast(client: TestClient) -> None:
     """The dashboard replay and the scored run must consume the same model.
 
-    These are the harness numbers for the checked-in Lift & Coast stint
-    (``test.py``: 3.538 kWh, 29.81 %, min 438.49 V). They are deliberately
-    hard-coded: a plant or integration change that types the replay into a
-    separate model fails here instead of silently showing judges different
-    energy on the dashboard.
+    These are the harness numbers for the checked-in Lift & Coast stint as the
+    current strategy drives it (``test.py``: 3.518 kWh, 30.19 %, min 438.89 V,
+    1422.22 s). They are deliberately hard-coded: a plant or integration change
+    that types the replay into a separate model fails here instead of silently
+    showing judges different energy on the dashboard. The baseline stays at the
+    recorded 3.538 kWh / 29.81 % because it is scored with the cue disabled.
     """
     summary = client.get("/api/v1/sessions/lift-coast-benchmark/replay").json()["summary"]
-    assert abs(summary["energyKwh"] - 3.538) <= 0.002
+    assert abs(summary["energyKwh"] - 3.518) <= 0.002
     assert abs(summary["baselineEnergyKwh"] - 3.538) <= 0.002
-    assert abs(summary["finishSocPct"] - 29.81) <= 0.02
-    assert abs(summary["minVoltageV"] - 438.49) <= 0.05
-    assert abs(summary["durationS"] - 1421.88) <= 0.05
+    assert abs(summary["finishSocPct"] - 30.19) <= 0.02
+    assert abs(summary["minVoltageV"] - 438.89) <= 0.05
+    assert abs(summary["durationS"] - 1422.22) <= 0.05
 
 
 def test_lap_status_counts_account_for_every_lap(client: TestClient) -> None:
@@ -139,20 +140,24 @@ def test_cue_compliance_counts_each_onset_once(client: TestClient) -> None:
     assert all(frame["cuesAnswered"] <= frame["cuesEvaluated"] <= frame["cuesIssued"] for frame in frames)
 
 
-def test_compliance_is_unavailable_when_no_cues_were_issued(client: TestClient) -> None:
-    for session_id in ("hid-nominal-push", "hid-noisy"):
-        bundle = client.get(f"/api/v1/sessions/{session_id}/replay").json()
-        assert bundle["summary"]["cuesIssued"] == 0
-        assert bundle["summary"]["compliancePct"] is None
-        assert all(frame["cuesIssued"] == 0 for frame in bundle["frames"])
-        assert all(frame["cuesEvaluated"] == 0 for frame in bundle["frames"])
-        assert all(frame["cuesAnswered"] == 0 for frame in bundle["frames"])
-        assert all(frame["compliancePct"] is None for frame in bundle["frames"])
-        assert all(
-            lap["compliancePct"] is None
-            for lap in bundle["laps"]
-            if lap["cuesEvaluated"] == 0
-        )
+def test_compliance_is_unavailable_when_no_cues_were_issued() -> None:
+    """A replay with nothing to cue reports no compliance rather than 100 %.
+
+    Every current session issues a lift in each braking approach, so the no-cue
+    case is exercised on the annotator itself: the counters stay at zero and
+    compliance stays unavailable instead of inventing a perfect score.
+    """
+    frames = [
+        {"timeS": 0.0, "liftCue": 0, "throttlePct": 80.0},
+        {"timeS": 0.1, "liftCue": 0, "throttlePct": 70.0},
+        {"timeS": 0.2, "liftCue": 0, "throttlePct": 60.0},
+    ]
+    ReplayRunner._annotate_compliance(frames)
+    assert all(frame["cueIssued"] is False for frame in frames)
+    assert all(frame["cuesIssued"] == 0 for frame in frames)
+    assert all(frame["cuesEvaluated"] == 0 for frame in frames)
+    assert all(frame["cuesAnswered"] == 0 for frame in frames)
+    assert all(frame["compliancePct"] is None for frame in frames)
 
 
 def test_running_compliance_waits_for_the_driver_response(client: TestClient) -> None:

@@ -20,6 +20,7 @@ from .control.energy_governor import EnergyGovernor, GovernorConfig
 from .control.explanation import build_explanation, confidence_reason
 from .control.lap_learning import LapLearner, LearningConfig
 from .core.constants import (
+    BRAKE_CUE_LEAD_M,
     CONTROL_PERIOD_S,
     DC_POWER_LIMIT_KW,
     LAP_LENGTH_M,
@@ -168,6 +169,23 @@ class StrategyEngine:
         # The curb/brake lamp has its own meaning: it is only red when the
         # driver must actually be on the brakes, not when the strategy is saving.
         brake_required = self._brake_required(sample, track_sample)
+        # The sequence the driver is shown, in order: push -> lift -> brake ->
+        # corner. The brake owns the corner once it is called and the lift only
+        # exists before it (the planner hands over at `BRAKE_CUE_LEAD_M`), so
+        # the wheel can never print BRAKE without a LIFT ahead of it.
+        if brake_required:
+            drive_phase = "BRAKE"
+        elif plan.lift_active:
+            drive_phase = "LIFT"
+        elif track_sample.braking_zone or (
+            0.0
+            < track_sample.corner_radius_m
+            < self._config.planner.min_corner_radius_m
+        ):
+            drive_phase = "CORNER"
+        else:
+            drive_phase = "PUSH"
+        driver_lift = plan.lift_active and not brake_required
 
         if critical:
             mode = StrategyMode.ENERGY_CRITICAL
@@ -265,6 +283,10 @@ class StrategyEngine:
             expected_energy_kwh=governor.expected_energy_kwh,
             confidence_pct=blended_confidence,
             brake_cue=brake_required,
+            drive_phase=drive_phase,
+            driver_lift=driver_lift,
+            lift_lead_m=plan.lift_point_m,
+            dist_to_lift_point_m=plan.dist_to_lift_point_m,
             learned_bias_m=learning.bias_m,
             lap_planned_kwh=learning.lap_planned_kwh,
             lap_actual_kwh=learning.lap_actual_kwh,
@@ -294,7 +316,7 @@ class StrategyEngine:
 
         Three conditions, all from the incoming packets:
           * they are inside a braking zone and still above the reference speed;
-          * they are within the last 12 m before the zone at speed;
+          * they are within the last `BRAKE_CUE_LEAD_M` before the zone at speed;
           * and they are not already braking (the lamp tells them what to do,
             it does not repeat what they are doing).
         """
@@ -304,7 +326,7 @@ class StrategyEngine:
             track.ref_speed_kmh + 3.0
         )
         approaching_fast = (
-            0.0 < track.dist_to_next_brake_m <= 12.0
+            0.0 < track.dist_to_next_brake_m <= BRAKE_CUE_LEAD_M
             and sample.speed_kmh > 50.0
             and track.ref_speed_kmh < sample.speed_kmh - 5.0
         )

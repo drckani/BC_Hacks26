@@ -178,6 +178,10 @@ class LiftPlan:
     lift_distance_m: float = 0.0
     #: Metres of coasting still requested at this instant.
     remaining_lift_m: float = 0.0
+    #: The lead latched for this approach (metres before the braking zone).
+    lift_point_m: float = 0.0
+    #: Metres from here to that lead; negative once it has been passed.
+    dist_to_lift_point_m: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +234,14 @@ class StrategyDecision:
     confidence_pct: float = 0.0
     #: True when the driver must be on the brakes now (red lamp).
     brake_cue: bool = False
+    #: Push -> lift -> brake -> corner -> push, in that order.
+    drive_phase: str = "PUSH"
+    #: The purple lamp: 1 only between the lift point and the brake call.
+    driver_lift: bool = False
+    #: Lead of the active approach's lift point, metres before the braking zone.
+    lift_lead_m: float = 0.0
+    #: Metres from here to that lift point; negative once it is behind.
+    dist_to_lift_point_m: float = 0.0
     # --- adaptive learning (lap-to-lap) --------------------------------
     learned_bias_m: float = 0.0
     lap_planned_kwh: float = 0.0
@@ -292,6 +304,10 @@ class StrategyDecision:
             "expectedEnergyKwh": round(self.expected_energy_kwh, 4),
             "confidencePct": round(self.confidence_pct, 1),
             "brakeCue": 1 if self.brake_cue else 0,
+            "drivePhase": self.drive_phase,
+            "driverLift": 1 if self.driver_lift else 0,
+            "liftLeadM": round(self.lift_lead_m, 1),
+            "distToLiftPointM": round(self.dist_to_lift_point_m, 1),
             "learnedBiasM": round(self.learned_bias_m, 1),
             "lapPlannedKwh": round(self.lap_planned_kwh, 4),
             "lapActualKwh": round(self.lap_actual_kwh, 4),

@@ -79,7 +79,10 @@ def test_planner_cues_inside_approach_window_when_saving() -> None:
     planner = LiftPlanner()
     plan = planner.evaluate(
         sample=_sample(),
-        track=TrackSample(dist_to_next_brake_m=45.0, corner_radius_m=120.0),
+        # The cue is now per braking zone: the lift point is the distance the
+        # strategy computed for this approach (base + speed + pressure), so the
+        # test sits inside that window rather than at a fixed 45 m.
+        track=TrackSample(dist_to_next_brake_m=20.0, corner_radius_m=120.0),
         budget=_budget(),
         prediction=_prediction(3.0),
         critical=False,
@@ -156,7 +159,9 @@ def test_engine_issues_a_critical_cue_at_low_soc() -> None:
             "cum_energy_kwh": 4.6,
             "total_laps": 22,
         },
-        {"braking_zone": 0, "dist_to_next_brake_m": 50.0, "corner_radius_m": 100.0},
+        # Inside the per-approach lift point: at 70 km/h the cue starts around
+        # 26 m before the zone, so 50 m is legitimately before the lift point.
+        {"braking_zone": 0, "dist_to_next_brake_m": 20.0, "corner_radius_m": 100.0},
     )
     assert decision.mode.value == "ENERGY_CRITICAL"
     assert decision.driver_state.cue.value in {"RED", "YELLOW"}

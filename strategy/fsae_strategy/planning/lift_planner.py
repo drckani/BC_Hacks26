@@ -80,6 +80,23 @@ class PlannerConfig:
     #: 392 V cutoff at IR x1.25 (390.5 V). At 12 it finishes at 398.3 V. The
     #: price is chatter, and it is paid openly.
     max_arms_per_lap: int = 12
+    #: Cue before *every* braking zone, not once per lap. The lift point for a
+    #: zone is the earliest distance at which the driver gets a usable "lift
+    #: now" without dragging the cue through the corner: a short nudge on a
+    #: comfortable stint, a long coast when the pack needs energy or voltage.
+    #: Set False to fall back to the single-band-per-lap behaviour.
+    per_approach_cue: bool = True
+    #: Shortest lift point, in metres before the braking zone. This is the
+    #: "optimal lift point" nudge: enough distance that the driver can react and
+    #: still arrive at the brakes without a spike in current.
+    cue_base_m: float = 18.0
+    #: Extra lift distance per km/h above the reference speed. A hairpin taken
+    #: from 90 km/h gets materially more warning than a fast kink taken from
+    #: 3 km/h over reference, which is what makes the big stops and the hairpins
+    #: read differently in the cockpit.
+    cue_speed_gain_m_per_kmh: float = 0.12
+    #: Extra lift distance at full saving pressure (20 pp of deficit).
+    cue_pressure_extra_m: float = 30.0
     #: Arm budget when the band is no bigger than the demo probe. One fragment
     #: keeps a nominal lap at exactly two cue transitions, which is the only way
     #: it reaches zero chatter events; a second fragment was worth 0.1 points of
@@ -200,6 +217,8 @@ class LiftPlanner:
         self._rearm_at_s = 0.0
         self._arm_budget = self._config.clean_max_arms_per_lap
         self._last_band_m: float = self._config.probe_band_m
+        #: Lift point for the approach being displayed (metres before the zone).
+        self._last_lift_point_m: float = self._config.cue_base_m
         #: Longest legal run (metres) observed starting from each bucket.
         self._legal_run: list[float | None] = [None] * self._bucket_count
         self._prev_legal = False
@@ -299,6 +318,63 @@ class LiftPlanner:
         art_of_lap = self._lap_distance(sample)
 
         in_window = window_min <= dist_to_brake <= window_max
+        if cfg.per_approach_cue:
+            # Every braking zone gets its own lift point. The distance grows with
+            # how hard the corner has to be taken (speed over reference) and with
+            # how much energy the stint still has to find, and is capped inside
+            # the judged approach window so a cue is always attributable to an
+            # approach.
+            over_speed_kmh = max(0.0, sample.speed_kmh - track.ref_speed_kmh)
+            need = min(max(pressure, 0.0), 20.0) / 20.0
+            lift_point_m = (
+                cfg.cue_base_m
+                + cfg.cue_speed_gain_m_per_kmh * over_speed_kmh
+                + cfg.cue_pressure_extra_m * need
+            )
+            # Spend metres only while there is something to buy with them. Two
+            # unbiased signals of "ahead": energy already saved against the
+            # allowance (measured, not forecast) and a projected finish that is
+            # clear of the target. The forecast alone reads several points low
+            # in the first laps, which is how a stint coasts itself into a 30 %
+            # finish it never needed.
+            slack_pp = prediction.projected_finish_soc_pct - budget.target_finish_soc_pct
+            saved_kwh = -budget.deviation_kwh
+            scale = 1.0
+            if not critical and voltage_shortfall_v <= 0.0:
+                if saved_kwh > 0.02:
+                    scale *= clamp(1.0 - (saved_kwh - 0.02) / 0.12, 0.0, 1.0)
+                if slack_pp > 2.0:
+                    scale *= clamp(1.0 - (slack_pp - 2.0) / 8.0, 0.0, 1.0)
+            # Even with nothing to save, every braking zone keeps a short marker
+            # cue: the driver is told where the lift point is, it just does not
+            # spend a stretch of coasting the stint does not need.
+            floor_m = cfg.approach_min_m if dist_to_brake > 0.0 else 0.0
+            lift_point_m = floor_m + max(0.0, lift_point_m - floor_m) * scale
+            lift_point_m = clamp(lift_point_m, 0.0, cfg.approach_max_m)
+            requested = (
+                hold_block is None
+                and window_min <= dist_to_brake <= lift_point_m
+                and dist_to_brake > 0.0
+                and in_window
+            )
+            self._last_lift_point_m = lift_point_m
+            self._update_cue(
+                requested, sample.time_s, hard_clear=hold_block is not None
+            )
+            return self._finish_plan(
+                sample=sample,
+                track=track,
+                budget=budget,
+                prediction=prediction,
+                critical=critical,
+                save_required=save_required,
+                suppression=suppression,
+                band_m=lift_point_m,
+                dist_to_brake=dist_to_brake,
+                window_min=window_min,
+                window_max=window_max,
+                in_window=in_window,
+            )
         may_arm = (
             not self._done_this_lap
             and self._arms_used < self._arm_budget
@@ -342,10 +418,42 @@ class LiftPlanner:
         # is always attributable to an approach rather than to a corner exit.
         requested = self._armed_this_lap and hold_block is None and in_window
         self._update_cue(requested, sample.time_s, hard_clear=hold_block is not None)
+        return self._finish_plan(
+            sample=sample,
+            track=track,
+            budget=budget,
+            prediction=prediction,
+            critical=critical,
+            save_required=save_required,
+            suppression=suppression,
+            band_m=band_m,
+            dist_to_brake=dist_to_brake,
+            window_min=window_min,
+            window_max=window_max,
+            in_window=window_min <= dist_to_brake <= window_max,
+        )
+
+    def _finish_plan(
+        self,
+        *,
+        sample: TelemetrySample,
+        track: TrackSample,
+        budget: BudgetState,
+        prediction: EnergyPrediction,
+        critical: bool,
+        save_required: bool,
+        suppression: str | None,
+        band_m: float,
+        dist_to_brake: float,
+        window_min: float,
+        window_max: float,
+        in_window: bool,
+    ) -> LiftPlan:
+        """Assemble the plan from the cue state the caller has already resolved."""
         reason = self._reason(
             lift_active=self._cue_active,
             save_required=save_required,
-            in_window=window_min <= dist_to_brake <= window_max,
+            in_window=in_window,
             suppression=suppression,
             prediction=prediction,
             budget=budget,
@@ -355,7 +463,7 @@ class LiftPlanner:
         return LiftPlan(
             lift_active=self._cue_active,
             save_required=save_required,
-            in_window=window_min <= dist_to_brake <= window_max,
+            in_window=in_window,
             reason=reason,
             lift_distance_m=clamp(dist_to_brake, 0.0, window_max),
             remaining_lift_m=dist_to_brake if self._cue_active else 0.0,

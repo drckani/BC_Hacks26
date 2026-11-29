@@ -4,8 +4,8 @@ interface AppHeaderProps {
   sessions: SessionInfo[];
   sessionId: string | null;
   onSelectSession: (id: string) => void;
-  view: "split" | "cockpit";
-  onChangeView: (view: "split" | "cockpit") => void;
+  view: "split" | "cockpit" | "live";
+  onChangeView: (view: "split" | "cockpit" | "live") => void;
 }
 
 export function AppHeader({ sessions, sessionId, onSelectSession, view, onChangeView }: AppHeaderProps) {
@@ -39,7 +39,7 @@ export function AppHeader({ sessions, sessionId, onSelectSession, view, onChange
       </div>
 
       <div className="flex shrink-0 items-center border border-line bg-panel p-0.5">
-        {(["split", "cockpit"] as const).map((mode) => (
+        {(["split", "cockpit", "live"] as const).map((mode) => (
           <button
             key={mode}
             type="button"
@@ -48,7 +48,7 @@ export function AppHeader({ sessions, sessionId, onSelectSession, view, onChange
               view === mode ? "bg-panel-raised text-ink" : "text-ink-faint hover:text-ink-muted"
             }`}
           >
-            {mode === "split" ? "Split" : "Cockpit"}
+            {mode === "split" ? "Split" : mode === "cockpit" ? "Cockpit" : "Live"}
           </button>
         ))}
       </div>

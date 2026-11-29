@@ -18,9 +18,12 @@ from ..datasets import SESSION_DEFINITIONS, DatasetRepository
 from ..services.replay_service import ReplayService
 from ..simulation.runner import REPLAY_SCHEMA, strategy_descriptor
 from .dependencies import get_replay_service, get_repository
+from .live import router as live_router
 from .schemas import HealthResponse, SessionInfo, StrategyDescriptor
 
 router = APIRouter()
+# Live ingress shares the prefix (``/api/v1/live``) and the same strategy object.
+router.include_router(live_router)
 
 
 @router.get("/health", response_model=HealthResponse)

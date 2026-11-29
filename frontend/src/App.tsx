@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { StatusScreen } from "@/components/layout/StatusScreen";
 import { CockpitView } from "@/components/cockpit/CockpitView";
+import { LiveView } from "@/components/live/LiveView";
 import { EngineeringDashboard } from "@/components/dashboard/EngineeringDashboard";
 import { useRaceWorkspace } from "@/hooks/useRaceWorkspace";
 import { useReplayClock } from "@/hooks/useReplayClock";
 
-type ViewMode = "split" | "cockpit";
+type ViewMode = "split" | "cockpit" | "live";
 
 export default function App() {
   const workspace = useRaceWorkspace();
@@ -50,7 +51,9 @@ export default function App() {
         onChangeView={setView}
       />
 
-      {!workspace.bundle || !frame || !dashboardFrame ? (
+      {view === "live" ? (
+        <LiveView />
+      ) : !workspace.bundle || !frame || !dashboardFrame ? (
         <StatusScreen status={workspace.status} error={workspace.error} onRetry={workspace.reload} />
       ) : view === "cockpit" ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-3">

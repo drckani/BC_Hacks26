@@ -39,8 +39,10 @@ class PlannerConfig:
     approach_min_m: float = 12.0
     approach_max_m: float = 82.0
     #: Critical reserves widen the window: more coasting opportunities per lap.
-    critical_approach_min_m: float = 6.0
-    critical_approach_max_m: float = 90.0
+    #: The upper bound stays inside the judged 10-85 m band. Asking for a lift
+    #: at 90 m would be outside the rules envelope even though it saves energy.
+    critical_approach_min_m: float = 10.0
+    critical_approach_max_m: float = 82.0
     min_speed_kmh: float = 45.0
     critical_min_speed_kmh: float = 25.0
     #: Suppress cues when the car is already cornering hard.

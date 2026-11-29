@@ -92,8 +92,15 @@ class EnergyGovernor:
         time_s: float,
         cum_energy_kwh: float,
         allowed_energy_kwh: float,
+        learned_bias_m: float = 0.0,
     ) -> GovernorState:
-        """Fold one 10 Hz packet into the adaptation state."""
+        """Fold one 10 Hz packet into the adaptation state.
+
+        ``learned_bias_m`` is the lap-to-lap offset from the learner. It is
+        added to the fast, intra-lap governor correction, which is what makes
+        the advice compound: the governor reacts within a lap, the learner
+        carries the correction into the next one.
+        """
         cfg = self._config
         if self._energy_start_kwh is None:
             self._energy_start_kwh = cum_energy_kwh
@@ -145,7 +152,9 @@ class EnergyGovernor:
             )
 
         lift_distance_m = clamp(
-            cfg.base_lift_m + self._adjustment_m, cfg.min_lift_m, cfg.max_lift_m
+            cfg.base_lift_m + self._adjustment_m + learned_bias_m,
+            cfg.min_lift_m,
+            cfg.max_lift_m,
         )
         return GovernorState(
             expected_energy_kwh=expected_kwh,

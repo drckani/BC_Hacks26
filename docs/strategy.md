@@ -146,12 +146,46 @@ lap-time-optimised planner can be dropped in without touching the UI.
 
 | State | Meaning | Severity | Breathing period |
 | --- | --- | --- | --- |
-| GREEN, solid | Push, everything on strategy | 0.0 | none |
-| YELLOW, breathing | Lift and coast | 0.55 | 2.4 s |
-| RED, breathing | Energy critical | 0.90 | 1.6 s |
+| GREEN, off | Push, everything on strategy | 0.0 | none |
+| YELLOW, breathing | Lift and coast (also the critical-reserve lift) | 0.55 | 0.65 s |
+| RED, breathing | Brake now | 0.90 | 0.8 s |
+
+The brake lamp is driven by the track packet, not the energy model: it asserts
+when the car is inside a braking zone above the reference speed, or within 12 m
+of one at speed, and is suppressed while the driver is already braking.
 
 The UI only reads `cue`, `severity` and `pulse_period_s`. It never decides
 urgency itself.
+
+## 7. Lap-to-lap learning
+
+`LapLearner` closes the books at every lap boundary and compares actual energy
+against the distance-normalised allowance for that lap. It moves one number,
+`bias_m`: how much earlier the driver should lift.
+
+| Lap outcome | Action |
+| --- | --- |
+| Over by more than 0.012 kWh | bias += 4 m; consecutive laps multiply the step by 1.4 (capped at 12 m) |
+| Under by more than 0.012 kWh | bias −= 2.2 m, so one lucky lap cannot undo a needed correction |
+| On plan | bias decays 15 % toward zero |
+
+The bias is additive with the fast governor correction. That is what makes the
+advice compound: the governor reacts inside a lap, the learner carries the
+correction into the next one and escalates only when the driver ignores it. It
+is deterministic and inspectable, not a learned model.
+
+`learningConfidencePct` combines lap-history maturity, lap-to-lap deviation
+spread, bus-voltage jitter and governor confidence. The decision carries a
+sentence naming the limiting factor.
+
+## 8. Explanation
+
+Every decision also carries `explainCause`, `explainAction`,
+`expectedRecoveryKwh` and `expectedTimeLossS`. Recovery is the extra coast
+distance multiplied by the planned energy per metre; time loss is that distance
+over current speed, scaled by the fraction that would otherwise have been
+powered. Both are estimates from telemetry and the plan, and the UI labels them
+as expected values.
 
 ## Configuration
 
@@ -171,8 +205,11 @@ them from `GET /api/v1/strategy`.
 | `deadband_kwh` | 0.02 | deviation the governor ignores |
 | `slew_m_per_s` | 1.4 | maximum adaptation rate |
 | `maturity_s` | 90 | time before the governor trusts itself fully |
-| `critical_soc_pct` | 6.0 | red state |
-| `critical_voltage_v` | 405 | red state (13 V above cutoff) |
+| `critical_soc_pct` | 4.0 | critical reserve (below the 5 % target) |
+| `critical_voltage_v` | 405 | critical reserve (13 V above cutoff) |
+| `learning.base_step_m` | 4.0 | first per-lap correction |
+| `learning.escalation` | 1.4 | step multiplier while overspending continues |
+| `learning.max_bias_m` | 28 | bound on the learned offset |
 
 ## Measured behaviour
 
@@ -182,6 +219,11 @@ energy totals), the unmanaged flat-out run finishes at **5.5 %** with lift duty
 baseline. The time-optimal dataset lands at **5.8 %**; the lift-and-coast and
 noisy datasets need no cue at all because their projections stay above target.
 Exact numbers move with the dataset, because the strategy is a closed loop.
+
+On the unmanaged stint the learner converges: lap 1 is overspent and flagged
+amber, the correction lands, and laps 2-22 finish green with a learned bias
+within ±1 m. Strategy confidence settles around 90 %, limited by the recorded
+driver's lap-to-lap spread rather than by the projection.
 
 ## Known limitations (v2)
 

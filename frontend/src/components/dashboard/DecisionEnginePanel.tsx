@@ -23,6 +23,13 @@ const MODE_CLASS: Record<ReplayFrame["mode"], string> = {
   ENERGY_CRITICAL: "text-critical border-critical/40 bg-critical/10",
 };
 
+const VERDICT_CLASS: Record<ReplayFrame["finishVerdict"], string> = {
+  PUSH: "text-accent",
+  HOLD: "text-ink",
+  SAVE: "text-caution",
+  CRITICAL: "text-critical",
+};
+
 /**
  * The centrepiece: why the cue is in the state it is in.
  *
@@ -44,6 +51,18 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
         </span>
       }
     >
+      <div className="mb-2 flex items-center justify-between gap-3 border-b border-line pb-2 text-[10px] uppercase tracking-[0.1em] text-ink-faint">
+        <span>
+          Finish verdict{" "}
+          <span className={`font-semibold ${VERDICT_CLASS[frame.finishVerdict]}`}>
+            {frame.finishVerdict}
+          </span>
+        </span>
+        <span>
+          {frame.canFinish ? "Can finish" : "Cannot finish on plan"} · remaining{" "}
+          <span className="tabular text-ink">{frame.remainingBudgetKwh.toFixed(2)} kWh</span>
+        </span>
+      </div>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] md:items-stretch md:gap-1.5">
         {stages.map((stage, index) => (
           <div key={stage.key} className="contents">
@@ -92,6 +111,52 @@ export function DecisionEnginePanel({ frame, strategy, budget }: DecisionEngineP
           </span>
         </div>
       </div>
+
+      {/* The explanation: why the strategy changed, what to do, what it buys. */}
+      <div className="mt-3 grid gap-3 border-t border-line pt-3 md:grid-cols-[1.35fr_1fr]">
+        <div className="min-w-0">
+          <div className="eyebrow">Why</div>
+          <p className="mt-1 font-mono text-[11px] leading-relaxed text-ink">{frame.explainCause}</p>
+          <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-ink-muted">
+            {frame.explainAction}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          <Figure
+            label="Expected recovery"
+            value={`${frame.expectedRecoveryKwh.toFixed(3)} kWh`}
+            tone={frame.expectedRecoveryKwh > 0 ? "text-accent" : "text-ink-faint"}
+          />
+          <Figure
+            label="Expected time loss"
+            value={`${frame.expectedTimeLossS.toFixed(2)} s`}
+            tone={frame.expectedTimeLossS > 0 ? "text-caution" : "text-ink-faint"}
+          />
+          <Figure
+            label="Learned lift offset"
+            value={`${frame.learnedBiasM >= 0 ? "+" : ""}${frame.learnedBiasM.toFixed(0)} m`}
+            tone={Math.abs(frame.learnedBiasM) >= 1 ? "text-data" : "text-ink-faint"}
+          />
+          <Figure
+            label="This lap vs plan"
+            value={`${frame.lapDeltaKwh >= 0 ? "+" : ""}${frame.lapDeltaKwh.toFixed(3)} kWh`}
+            tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"}
+          />
+          <div className="col-span-2 border-t border-line/70 pt-1.5">
+            <div className="eyebrow text-[9px]">Confidence</div>
+            <p className="mt-0.5 text-[10px] leading-snug text-ink-muted">{frame.confidenceReason}</p>
+          </div>
+        </div>
+      </div>
     </Panel>
+  );
+}
+
+function Figure({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return (
+    <div>
+      <div className="eyebrow text-[9px]">{label}</div>
+      <div className={`tabular mt-0.5 text-[13px] ${tone}`}>{value}</div>
+    </div>
   );
 }

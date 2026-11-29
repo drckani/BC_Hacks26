@@ -16,14 +16,16 @@ from typing import Any
 
 from .control.driver_state import DriverStatePolicy, DriverStateResolver
 from .control.energy_governor import EnergyGovernor, GovernorConfig
+from .control.explanation import build_explanation, confidence_reason
+from .control.lap_learning import LapLearner, LearningConfig
 from .core.constants import (
     CONTROL_PERIOD_S,
     DC_POWER_LIMIT_KW,
+    LAP_LENGTH_M,
     MIN_FINISH_SOC_PCT,
     PACK_CUTOFF_VOLTAGE_V,
 )
 from .core.types import (
-    BudgetStatus,
     StrategyDecision,
     StrategyMode,
     TelemetrySample,
@@ -47,6 +49,7 @@ class StrategyConfig:
     planner: PlannerConfig = PlannerConfig()
     governor: GovernorConfig = GovernorConfig()
     driver: DriverStatePolicy = DriverStatePolicy()
+    learning: LearningConfig = LearningConfig()
     control_period_s: float = CONTROL_PERIOD_S
 
 
@@ -65,6 +68,7 @@ class StrategyEngine:
         self._budget = EnergyBudgetManager(self._config.budget)
         self._planner = LiftPlanner(self._config.planner)
         self._governor = EnergyGovernor(self._config.governor)
+        self._learner = LapLearner(self._config.learning)
         self._driver = DriverStateResolver(self._config.driver)
         self._last_time_s: float | None = None
         self._last_lap = 0
@@ -80,6 +84,7 @@ class StrategyEngine:
         self._budget.reset()
         self._planner.reset()
         self._governor.reset()
+        self._learner.reset()
         self._last_time_s = None
         self._last_lap = 0
 
@@ -96,9 +101,13 @@ class StrategyEngine:
         prediction = self._predictor.predict(sample)
         budget = self._budget.evaluate(sample, prediction)
 
+        # A projection that lands under the rules-mandated reserve is just as
+        # critical as a low pack right now: waiting until the SoC actually
+        # reaches the floor leaves no distance in which to recover.
         critical = (
             sample.soc_pct <= self._config.driver.critical_soc_pct
             or filtered.voltage_v <= self._config.driver.critical_voltage_v
+            or prediction.projected_finish_soc_pct < budget.reserve_floor_pct
         )
         # The governor turns actual-vs-expected energy into how far before the
         # next braking zone the driver should lift. It is updated after the
@@ -107,6 +116,14 @@ class StrategyEngine:
             time_s=sample.time_s,
             cum_energy_kwh=sample.cum_energy_kwh,
             allowed_energy_kwh=budget.allowed_energy_kwh,
+            learned_bias_m=self._learner.bias_m,
+        )
+        # The learner closes its books at the lap boundary and uses this cycle's
+        # governor confidence, so its new bias is applied from the next packet.
+        learning = self._learner.update(
+            sample=sample,
+            budget=budget,
+            governor_confidence_pct=governor.confidence_pct,
         )
         plan = self._planner.evaluate(
             sample=sample,
@@ -116,6 +133,10 @@ class StrategyEngine:
             critical=critical,
             lift_distance_m=governor.lift_distance_m,
         )
+
+        # The curb/brake lamp has its own meaning: it is only red when the
+        # driver must actually be on the brakes, not when the strategy is saving.
+        brake_required = self._brake_required(sample, track_sample)
 
         if critical:
             mode = StrategyMode.ENERGY_CRITICAL
@@ -130,18 +151,76 @@ class StrategyEngine:
             filtered=filtered,
             prediction=prediction,
             budget=budget,
+            brake_required=brake_required,
         )
+
+        total_laps = max(1, sample.total_laps)
+        stint_distance_m = max(1.0, total_laps * LAP_LENGTH_M)
+        energy_per_lap_kwh = budget.budget_total_kwh / total_laps
+        energy_per_metre_kwh = budget.budget_total_kwh / stint_distance_m
+        used_kwh = max(0.0, budget.allowed_energy_kwh + budget.deviation_kwh)
+        remaining_budget_kwh = max(0.0, budget.budget_total_kwh - used_kwh)
+        can_finish = prediction.projected_finish_soc_pct >= budget.reserve_floor_pct
+        average_pace_kmh = (
+            3.6 * sample.total_distance_m / sample.time_s if sample.time_s > 1.0 else 0.0
+        )
+        if critical or not can_finish:
+            finish_verdict = "CRITICAL"
+        elif prediction.projected_finish_soc_pct < budget.target_finish_soc_pct:
+            finish_verdict = "SAVE"
+        elif budget.deviation_kwh < -0.02 or prediction.projected_finish_soc_pct > budget.target_finish_soc_pct + 3.0:
+            finish_verdict = "PUSH"
+        else:
+            finish_verdict = "HOLD"
+
+        explanation = build_explanation(
+            mode=mode,
+            critical=critical,
+            brake_required=brake_required,
+            deviation_kwh=governor.deviation_kwh,
+            projected_finish_soc_pct=prediction.projected_finish_soc_pct,
+            target_finish_soc_pct=budget.target_finish_soc_pct,
+            lift_distance_m=plan.lift_distance_m,
+            learned_bias_m=learning.bias_m,
+            learned_adjustment_m=learning.adjustment_m,
+            lap_delta_kwh=learning.lap_deviation_kwh,
+            streak=learning.streak,
+            energy_per_metre_kwh=energy_per_metre_kwh,
+            speed_kmh=sample.speed_kmh,
+            dist_to_brake_m=track_sample.dist_to_next_brake_m,
+            voltage_v=filtered.voltage_v,
+            critical_voltage_v=self._config.driver.critical_voltage_v,
+            soc_pct=sample.soc_pct,
+            reserve_floor_pct=budget.reserve_floor_pct,
+        )
+        # The brake lamp outranks the energy cue, so its reason must too: a
+        # driver reading "save mode armed" while the lamp says BRAKE learns to
+        # distrust the system.
+        plan_reason = explanation.cause if brake_required else plan.reason
+
+        blended_confidence = 0.6 * learning.confidence_pct + 0.4 * governor.confidence_pct
+        lap_spread = 0.0
+        if len(learning.history) >= 2:
+            deltas = [record.deviation_kwh for record in learning.history]
+            mean = sum(deltas) / len(deltas)
+            lap_spread = (sum((value - mean) ** 2 for value in deltas) / len(deltas)) ** 0.5
+        reason = confidence_reason(
+            learning_confidence_pct=learning.confidence_pct,
+            governor_confidence_pct=governor.confidence_pct,
+            voltage_jitter_v=learning.voltage_jitter_v,
+            lap_spread_kwh=lap_spread,
+            laps_observed=len(learning.history),
+        )
+
         self._last_lap = sample.lap
         return StrategyDecision(
             lift_cue=plan.lift_active,
             mode=mode,
             driver_state=driver_state,
-            reason=plan.reason,
+            reason=plan_reason,
             projected_finish_soc_pct=prediction.projected_finish_soc_pct,
             budget_deviation_kwh=budget.deviation_kwh,
-            budget_status=budget.status
-            if budget.status is not BudgetStatus.ON_TARGET
-            else BudgetStatus.ON_TARGET,
+            budget_status=budget.status,
             save_required=plan.save_required,
             in_lift_window=plan.in_window,
             filtered_voltage_v=filtered.voltage_v,
@@ -149,8 +228,48 @@ class StrategyEngine:
             remaining_lift_m=plan.remaining_lift_m,
             energy_deficit_kwh=governor.deviation_kwh,
             expected_energy_kwh=governor.expected_energy_kwh,
-            confidence_pct=governor.confidence_pct,
+            confidence_pct=blended_confidence,
+            brake_cue=brake_required,
+            learned_bias_m=learning.bias_m,
+            lap_planned_kwh=learning.lap_planned_kwh,
+            lap_actual_kwh=learning.lap_actual_kwh,
+            lap_delta_kwh=learning.lap_deviation_kwh,
+            learning_streak=learning.streak,
+            learning_status=learning.last_lap_status,
+            learning_adjustment_m=learning.adjustment_m,
+            learning_confidence_pct=learning.confidence_pct,
+            explain_cause=explanation.cause,
+            explain_action=explanation.action,
+            expected_recovery_kwh=explanation.expected_recovery_kwh,
+            expected_time_loss_s=explanation.expected_time_loss_s,
+            confidence_reason=reason,
+            energy_per_lap_kwh=energy_per_lap_kwh,
+            remaining_budget_kwh=remaining_budget_kwh,
+            can_finish=can_finish,
+            finish_verdict=finish_verdict,
+            average_pace_kmh=average_pace_kmh,
         )
+
+    def _brake_required(self, sample: TelemetrySample, track: TrackSample) -> bool:
+        """True when the driver must be braking now.
+
+        Three conditions, all from the incoming packets:
+          * they are inside a braking zone and still above the reference speed;
+          * they are within the last 12 m before the zone at speed;
+          * and they are not already braking (the lamp tells them what to do,
+            it does not repeat what they are doing).
+        """
+        if sample.brake_pct >= 2.0:
+            return False
+        in_zone_over_speed = track.braking_zone == 1 and sample.speed_kmh > (
+            track.ref_speed_kmh + 3.0
+        )
+        approaching_fast = (
+            0.0 < track.dist_to_next_brake_m <= 12.0
+            and sample.speed_kmh > 50.0
+            and track.ref_speed_kmh < sample.speed_kmh - 5.0
+        )
+        return in_zone_over_speed or approaching_fast
 
     def step_payload(
         self, telemetry: Mapping[str, Any], track: Mapping[str, Any]
@@ -184,6 +303,17 @@ class StrategyEngine:
                 max(self._config.governor.max_lift_m, self._config.planner.critical_approach_max_m),
             ],
             "baseLiftM": self._config.governor.base_lift_m,
+            "cuePulsePeriodsS": [
+                self._config.driver.yellow_period_s,
+                self._config.driver.red_period_s,
+            ],
+            "learning": {
+                "toleranceKwh": self._config.learning.tolerance_kwh,
+                "baseStepM": self._config.learning.base_step_m,
+                "escalation": self._config.learning.escalation,
+                "maxBiasM": self._config.learning.max_bias_m,
+                "confidenceLaps": self._config.learning.confidence_laps,
+            },
             "governor": {
                 "deadbandKwh": self._config.governor.deadband_kwh,
                 "smoothingAlpha": self._config.governor.smoothing_alpha,

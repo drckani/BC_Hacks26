@@ -50,13 +50,14 @@ export function Chassis() {
         </group>
       ))}
 
-      {/* Front bulkhead and raised centre panel. */}
-      <mesh position={[0, 0.4, -0.88]}>
-        <boxGeometry args={[0.62, 0.5, 0.05]} />
+      {/* Front bulkhead: low enough that the nose and track are visible over
+          it, as on a real FSAE car where the driver sees the front wheels. */}
+      <mesh position={[0, 0.34, -0.88]}>
+        <boxGeometry args={[0.62, 0.38, 0.05]} />
         <meshStandardMaterial color={CARBON} roughness={0.45} metalness={0.3} />
       </mesh>
-      <mesh position={[0, 0.6, -0.86]}>
-        <boxGeometry args={[0.3, 0.2, 0.07]} />
+      <mesh position={[0, 0.5, -0.86]}>
+        <boxGeometry args={[0.34, 0.08, 0.06]} />
         <meshStandardMaterial color={CARBON_LIGHT} roughness={0.4} metalness={0.35} />
       </mesh>
 
@@ -84,6 +85,24 @@ export function Chassis() {
           <boxGeometry args={[0.055, 0.4, 0.016]} />
           <meshStandardMaterial color="#1a1f24" roughness={0.95} />
         </mesh>
+      ))}
+
+      {/* Wing mirrors: FSAE cars run them on the cockpit sides, not a halo. */}
+      {[-1, 1].map((side) => (
+        <group key={`mirror-${side}`} position={[side * 0.33, 0.71, -0.42]} rotation-y={side * 0.5}>
+          <mesh position={[0, -0.05, 0]} rotation-z={side * 0.16}>
+            <cylinderGeometry args={[0.006, 0.006, 0.1, 8]} />
+            <meshStandardMaterial color="#20262b" metalness={0.8} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.005, 0]}>
+            <boxGeometry args={[0.105, 0.062, 0.022]} />
+            <meshStandardMaterial color="#0f1418" roughness={0.5} metalness={0.4} />
+          </mesh>
+          <mesh position={[0, 0.005, 0.0125]}>
+            <planeGeometry args={[0.095, 0.052]} />
+            <meshStandardMaterial color="#8299a8" metalness={1} roughness={0.03} />
+          </mesh>
+        </group>
       ))}
 
       {/* Steering column with rose joint. */}

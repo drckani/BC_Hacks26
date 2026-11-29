@@ -74,8 +74,9 @@ export function EnergyLedger({ frame, budget, strategy }: EnergyLedgerProps) {
         <Stat label="Budget deviation" value={formatSigned(frame.budgetDeviationKwh, 3, " kWh")} tone={deficit ? "text-caution" : "text-ink"} note={frame.budgetStatus.replace("_", " ").toLowerCase()} />
         <Stat label="Energy margin" value={formatSigned(energy.energyMarginKwh, 3, " kWh")} tone={energy.energyMarginKwh < 0 ? "text-caution" : "text-accent"} note="vs target reserve" />
         <Stat label="Voltage margin" value={metricOrUnavailable(energy.voltageMarginV, " V", 1)} tone={energy.voltageMarginV < 15 ? "text-critical" : energy.voltageMarginV < 30 ? "text-caution" : "text-ink"} note={`cutoff ${formatNumber(strategy.limits.cutoffVoltageV, 0)} V`} />
-        <Stat label="Current lap budget" value={`${formatNumber(energy.lapBudgetKwh, 3)} kWh`} note="allowance per lap" />
-        <Stat label="Total budget" value={`${formatNumber(energy.budgetTotalKwh, 2)} kWh`} note={`of ${formatNumber(budget.capacityKwh, 2)} kWh pack`} />
+        <Stat label="Energy / lap" value={`${formatNumber(frame.energyPerLapKwh, 3)} kWh`} note="allowance per lap" />
+        <Stat label="This lap delta" value={formatSigned(frame.lapDeltaKwh, 3, " kWh")} tone={frame.lapDeltaKwh > 0.012 ? "text-caution" : "text-accent"} note={`${frame.learningStatus.toLowerCase().replace("_", " ")}`} />
+        <Stat label="Learned lift offset" value={formatSigned(frame.learnedBiasM, 0, " m")} note={`streak ${frame.learningStreak}`} />
         <Stat label="Driver compliance" value={formatPercent(frame.compliancePct, 0)} tone={frame.compliancePct >= 80 ? "text-accent" : "text-caution"} note="cues answered" />
         <Stat label="Strategy confidence" value={formatPercent(frame.confidencePct, 0)} tone={frame.confidencePct >= 70 ? "text-ink" : "text-caution"} note="governor maturity" />
         <Stat label="Pack voltage" value={metricOrUnavailable(frame.voltageV, " V", 1)} note={`${formatNumber(frame.currentA, 0)} A · ${formatNumber(frame.powerKw, 1)} kW`} />

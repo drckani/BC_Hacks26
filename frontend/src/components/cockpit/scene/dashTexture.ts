@@ -2,36 +2,36 @@ import * as THREE from "three";
 import type { ReplayFrame } from "@shared/contracts";
 
 /**
- * Digital dash drawn into a canvas texture.
+ * The driver's display, drawn into the steering-wheel screen.
  *
- * The driver gets four things and nothing else: speed, strategy intent, the
- * distance to the next braking zone and a small pack bar. One texture update
- * per telemetry frame is far cheaper than laying out DOM or troika text sixty
- * times a second.
+ * Seven items, because a driver at 90 km/h cannot read more:
+ * speed, lap, state of charge, battery bar, strategy, distance to lift and
+ * distance to brake. The cue light lives on the rim, not here, so nothing on
+ * this screen flashes.
  */
 export interface DashState {
   speedKmh: number;
-  mode: ReplayFrame["mode"];
-  distToBrakeM: number;
-  braking: boolean;
-  socPct: number;
   lapLabel: string;
-  cue: ReplayFrame["driverCue"];
+  socPct: number;
+  mode: ReplayFrame["mode"];
+  liftDistanceM: number;
+  distToBrakeM: number;
 }
 
 const COLORS = {
-  ink: "#e9eff3",
-  muted: "#8d9aa4",
-  dim: "#5d6a73",
+  ink: "#eaf1f5",
+  muted: "#8b98a2",
+  dim: "#5a666f",
   accent: "#35e08a",
   caution: "#f5b24a",
   critical: "#ff5a5f",
   screen: "#04070a",
-  screenEdge: "#131a20",
+  edge: "#151d23",
+  track: "#101a20",
 };
 
-const WIDTH = 512;
-const HEIGHT = 216;
+const WIDTH = 320;
+const HEIGHT = 200;
 
 export function createDash() {
   const canvas = document.createElement("canvas");
@@ -42,7 +42,7 @@ export function createDash() {
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
 
@@ -53,58 +53,77 @@ export function createDash() {
         : state.mode === "LIFT_COAST"
           ? COLORS.caution
           : COLORS.accent;
-    const modeLabel =
-      state.mode === "ENERGY_CRITICAL" ? "CRITICAL" : state.mode === "LIFT_COAST" ? "LIFT" : "PUSH";
 
     context.fillStyle = COLORS.screen;
     context.fillRect(0, 0, WIDTH, HEIGHT);
-    context.strokeStyle = COLORS.screenEdge;
-    context.lineWidth = 5;
-    context.strokeRect(2.5, 2.5, WIDTH - 5, HEIGHT - 5);
+    context.strokeStyle = COLORS.edge;
+    context.lineWidth = 4;
+    context.strokeRect(2, 2, WIDTH - 4, HEIGHT - 4);
 
-    // Speed: the only number large enough to read at a glance.
-    context.textAlign = "left";
     context.textBaseline = "alphabetic";
-    context.fillStyle = COLORS.ink;
-    context.font = "700 96px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText(String(Math.max(0, Math.round(state.speedKmh))).padStart(3, " "), 16, 108);
 
+    // Speed: the one number big enough to read mid-corner.
+    context.textAlign = "left";
     context.fillStyle = COLORS.muted;
-    context.font = "600 17px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText("KM/H", 20, 132);
-
-    // Strategy word.
-    context.textAlign = "right";
-    context.fillStyle = modeColor;
-    context.font = "700 30px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText(modeLabel, WIDTH - 20, 52);
-
-    // Braking distance.
-    context.fillStyle = state.braking ? COLORS.critical : COLORS.ink;
-    context.font = "600 26px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText(state.braking ? "BRAKE" : `${Math.round(state.distToBrakeM)} m`, WIDTH - 20, 96);
+    context.font = "600 13px ui-monospace, Menlo, monospace";
+    context.fillText("SPEED", 14, 22);
+    context.fillStyle = COLORS.ink;
+    context.font = "700 66px ui-monospace, Menlo, monospace";
+    context.fillText(String(Math.max(0, Math.round(state.speedKmh))), 12, 84);
     context.fillStyle = COLORS.dim;
-    context.font = "500 12px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText("TO BRAKING", WIDTH - 20, 113);
+    context.font = "600 12px ui-monospace, Menlo, monospace";
+    context.fillText("KM/H", 15, 100);
 
-    // Pack bar.
-    const barX = 216;
-    const barY = 150;
-    const barW = WIDTH - barX - 20;
-    context.fillStyle = "#10171c";
-    context.fillRect(barX, barY, barW, 9);
+    // Lap.
+    context.textAlign = "right";
+    context.fillStyle = COLORS.muted;
+    context.font = "600 13px ui-monospace, Menlo, monospace";
+    context.fillText("LAP", WIDTH - 14, 22);
+    context.fillStyle = COLORS.ink;
+    context.font = "700 26px ui-monospace, Menlo, monospace";
+    context.fillText(state.lapLabel.replace(/^LAP\s*/i, ""), WIDTH - 14, 50);
+
+    // Strategy.
+    context.fillStyle = modeColor;
+    context.font = "700 22px ui-monospace, Menlo, monospace";
+    context.fillText(
+      state.mode === "ENERGY_CRITICAL" ? "CRITICAL" : state.mode === "LIFT_COAST" ? "LIFT" : "PUSH",
+      WIDTH - 14,
+      82,
+    );
+
+    // State of charge and the pack bar.
+    context.textAlign = "left";
+    context.fillStyle = COLORS.muted;
+    context.font = "600 12px ui-monospace, Menlo, monospace";
+    context.fillText("SOC", 14, 124);
+    context.fillStyle = COLORS.ink;
+    context.font = "700 22px ui-monospace, Menlo, monospace";
+    context.fillText(`${Math.round(state.socPct)}%`, 48, 126);
+
+    const barX = 14;
+    const barY = 136;
+    const barW = WIDTH - 28;
+    context.fillStyle = COLORS.track;
+    context.fillRect(barX, barY, barW, 10);
     const fill = Math.max(0, Math.min(1, state.socPct / 100));
     context.fillStyle = state.socPct <= 10 ? COLORS.caution : COLORS.accent;
-    context.fillRect(barX, barY, barW * fill, 9);
-    context.fillStyle = COLORS.dim;
-    context.font = "500 12px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.textAlign = "left";
-    context.fillText(`PACK ${Math.round(state.socPct)}%`, 20, 158);
+    context.fillRect(barX, barY, barW * fill, 10);
 
-    context.textAlign = "right";
+    // The two distances the strategy actually asks the driver to use.
     context.fillStyle = COLORS.dim;
-    context.font = "500 13px ui-monospace, 'SFMono-Regular', Menlo, monospace";
-    context.fillText(state.lapLabel, WIDTH - 20, 190);
+    context.font = "600 11px ui-monospace, Menlo, monospace";
+    context.textAlign = "left";
+    context.fillText("PLANNED LIFT", 14, 158);
+    context.textAlign = "right";
+    context.fillText("TO BRAKE", WIDTH - 14, 158);
+    context.fillStyle = COLORS.ink;
+    context.font = "700 24px ui-monospace, Menlo, monospace";
+    context.textAlign = "left";
+    context.fillText(`${Math.round(state.liftDistanceM)}m`, 14, 194);
+    context.fillStyle = state.distToBrakeM < 40 ? COLORS.critical : COLORS.ink;
+    context.textAlign = "right";
+    context.fillText(`${Math.round(state.distToBrakeM)}m`, WIDTH - 14, 194);
 
     texture.needsUpdate = true;
   };

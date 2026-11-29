@@ -228,6 +228,29 @@ class StrategyDecision:
     energy_deficit_kwh: float = 0.0
     expected_energy_kwh: float = 0.0
     confidence_pct: float = 0.0
+    #: True when the driver must be on the brakes now (red lamp).
+    brake_cue: bool = False
+    # --- adaptive learning (lap-to-lap) --------------------------------
+    learned_bias_m: float = 0.0
+    lap_planned_kwh: float = 0.0
+    lap_actual_kwh: float = 0.0
+    lap_delta_kwh: float = 0.0
+    learning_streak: int = 0
+    learning_status: str = "ON_PLAN"
+    learning_adjustment_m: float = 0.0
+    learning_confidence_pct: float = 0.0
+    # --- explanation ---------------------------------------------------
+    explain_cause: str = ""
+    explain_action: str = ""
+    expected_recovery_kwh: float = 0.0
+    expected_time_loss_s: float = 0.0
+    confidence_reason: str = ""
+    # --- budget verdict ------------------------------------------------
+    energy_per_lap_kwh: float = 0.0
+    remaining_budget_kwh: float = 0.0
+    can_finish: bool = True
+    finish_verdict: str = "PUSH"
+    average_pace_kmh: float = 0.0
 
     def to_payload(self) -> dict[str, int]:
         """BC Hacks submission contract: ``{"lift_cue": 0 | 1}``."""
@@ -250,4 +273,23 @@ class StrategyDecision:
             "energyDeficitKwh": round(self.energy_deficit_kwh, 4),
             "expectedEnergyKwh": round(self.expected_energy_kwh, 4),
             "confidencePct": round(self.confidence_pct, 1),
+            "brakeCue": 1 if self.brake_cue else 0,
+            "learnedBiasM": round(self.learned_bias_m, 1),
+            "lapPlannedKwh": round(self.lap_planned_kwh, 4),
+            "lapActualKwh": round(self.lap_actual_kwh, 4),
+            "lapDeltaKwh": round(self.lap_delta_kwh, 4),
+            "learningStreak": self.learning_streak,
+            "learningStatus": self.learning_status,
+            "learningAdjustmentM": round(self.learning_adjustment_m, 1),
+            "learningConfidencePct": round(self.learning_confidence_pct, 1),
+            "explainCause": self.explain_cause,
+            "explainAction": self.explain_action,
+            "expectedRecoveryKwh": round(self.expected_recovery_kwh, 4),
+            "expectedTimeLossS": round(self.expected_time_loss_s, 2),
+            "confidenceReason": self.confidence_reason,
+            "energyPerLapKwh": round(self.energy_per_lap_kwh, 4),
+            "remainingBudgetKwh": round(self.remaining_budget_kwh, 4),
+            "canFinish": self.can_finish,
+            "finishVerdict": self.finish_verdict,
+            "averagePaceKmh": round(self.average_pace_kmh, 2),
         }

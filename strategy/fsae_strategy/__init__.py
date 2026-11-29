@@ -16,7 +16,14 @@ from .analysis.lap_analyzer import LapAnalyzer, LapSample, LapSummary
 from .bc_hacks import BC_HacksSubmission, build_submission
 from .control.driver_state import DriverStatePolicy, DriverStateResolver
 from .control.energy_governor import EnergyGovernor, GovernorConfig, GovernorState
+from .control.explanation import Explanation, build_explanation
 from .control.hysteresis import HysteresisConfig, HysteresisController
+from .control.lap_learning import (
+    LapEnergyRecord,
+    LapLearner,
+    LearningConfig,
+    LearningState,
+)
 from .core.constants import (
     CONTROL_RATE_HZ,
     LAP_LENGTH_M,
@@ -58,6 +65,11 @@ __all__ = [
     "DriverStatePolicy",
     "DriverStateResolver",
     "EnergyBudgetManager",
+    "Explanation",
+    "LapEnergyRecord",
+    "LapLearner",
+    "LearningConfig",
+    "LearningState",
     "EnergyGovernor",
     "EnergyPrediction",
     "EnergyPredictor",
@@ -93,6 +105,7 @@ __all__ = [
     "TrackSample",
     "TrackSnapshot",
     "build_default_engine",
+    "build_explanation",
     "build_submission",
     "open_circuit_voltage",
 ]

@@ -10,6 +10,7 @@ import { DecisionEnginePanel } from "@/components/dashboard/DecisionEnginePanel"
 import { EnergyLedger } from "@/components/dashboard/EnergyLedger";
 import { TrackMapPanel } from "@/components/dashboard/TrackMapPanel";
 import { LapTable } from "@/components/dashboard/LapTable";
+import { LiftTimeline } from "@/components/dashboard/LiftTimeline";
 
 interface EngineeringDashboardProps {
   bundle: ReplayBundle;
@@ -62,7 +63,10 @@ export function EngineeringDashboard({ bundle, clock, frame }: EngineeringDashbo
         <TrackMapPanel track={bundle.track} frame={frame} frames={bundle.frames} />
       </div>
 
-      <LapTable laps={bundle.laps} activeLap={frame.lap} />
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[0.85fr_1.15fr]">
+        <LiftTimeline laps={bundle.laps} activeLap={frame.lap} />
+        <LapTable laps={bundle.laps} activeLap={frame.lap} />
+      </div>
     </div>
   );
 }

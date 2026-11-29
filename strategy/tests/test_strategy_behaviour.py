@@ -152,7 +152,7 @@ def test_engine_issues_a_critical_cue_at_low_soc() -> None:
             "brake_pct": 0.0,
             "bus_voltage_v": 420.0,
             "bus_current_a": 60.0,
-            "soc_pct": 4.5,
+            "soc_pct": 3.5,
             "cum_energy_kwh": 4.6,
             "total_laps": 22,
         },

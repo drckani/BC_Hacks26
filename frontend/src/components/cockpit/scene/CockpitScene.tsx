@@ -5,7 +5,6 @@ import type { ReplayFrame, TrackMap } from "@shared/contracts";
 import { TrackPath } from "@/simulation/trackPath";
 import { Chassis, FrontAxle } from "./CarBody";
 import { SteeringWheel } from "./SteeringWheel";
-import { Dashboard } from "./Dashboard";
 import { Circuit } from "./Circuit";
 import { clamp } from "@/lib/format";
 
@@ -103,6 +102,10 @@ function DriverEye({ frames, positionRef }: { frames: ReplayFrame[]; positionRef
     const gLat = current.gLat + (next.gLat - current.gLat) * blend;
     const gLong = current.gLong + (next.gLong - current.gLong) * blend;
     const speed = current.speedKmh;
+    const braking = current.brakePct > 4 ? 1 : 0;
+    // Curb strike: tight corner at speed. A 1.2 g lateral load is the threshold
+    // where the chassis starts to pick up the kerb rather than the tyre.
+    const curb = current.cornerRadiusM > 0 && current.cornerRadiusM < 45 ? clamp(Math.abs(gLat) / 1.1, 0, 1) : 0;
 
     const targetRoll = clamp(-gLat * 0.04, -0.09, 0.09);
     const targetPitch = -0.13 + clamp(-gLong * 0.035, -0.07, 0.07);
@@ -112,9 +115,15 @@ function DriverEye({ frames, positionRef }: { frames: ReplayFrame[]; positionRef
     eased.current.pitch = smooth(eased.current.pitch, targetPitch, 6, delta);
     eased.current.yaw = smooth(eased.current.yaw, targetYaw, 4.5, delta);
 
-    // Engine and road vibration, scaled by speed. Sub-millimetre.
-    const shake = Math.sin(state.clock.elapsedTime * 37) * 0.0005 * clamp(speed / 90, 0, 1.4);
-    camera.position.set(EYE[0], EYE[1] + shake, EYE[2]);
+    // Vibration is applied to position only, in millimetres: road buzz at speed,
+    // a lower-frequency judder under braking, and a kerb rumble in tight
+    // corners. None of it moves the aiming point of the eye.
+    const t = state.clock.elapsedTime;
+    const road = Math.sin(t * 41) * 0.00045 * clamp(speed / 90, 0, 1.4);
+    const brakeJudder = Math.sin(t * 26) * 0.0022 * braking;
+    const kerbRumble = Math.sin(t * 63) * 0.0018 * curb;
+    const shake = road + brakeJudder + kerbRumble;
+    camera.position.set(EYE[0] + Math.sin(t * 33) * 0.0006 * curb, EYE[1] + shake, EYE[2]);
     camera.rotation.order = "YXZ";
     camera.rotation.set(eased.current.pitch, eased.current.yaw, eased.current.roll);
   });
@@ -146,19 +155,20 @@ export function CockpitScene({ frames, positionRef, track, frame, lapLabel }: Co
       }}
     >
       <fog attach="fog" args={["#101c1c", 90, 340]} />
-      <ambientLight intensity={1.3} />
-      <hemisphereLight args={["#b6c6d0", "#12211a", 0.9]} />
-      <directionalLight position={[8, 14, -6]} intensity={2.6} />
-      <directionalLight position={[-6, 8, 10]} intensity={0.7} />
-      <directionalLight position={[-4, 3, -9]} intensity={0.5} color="#9fc4d8" />
+      <ambientLight intensity={1.55} />
+      <hemisphereLight args={["#c4d2db", "#16241c", 1.0]} />
+      <directionalLight position={[8, 14, -6]} intensity={3.0} />
+      <directionalLight position={[-6, 8, 10]} intensity={0.9} />
+      <directionalLight position={[-4, 3, -9]} intensity={0.35} color="#9fc4d8" />
+      {/* Soft fill from the front so the wheel face and display stay legible. */}
+      <pointLight position={[0.15, 0.9, -0.1]} intensity={1.1} distance={1.6} color="#c8d8e2" />
       <AdaptiveFov />
 
       {hasTrack && (
         <World frames={frames} positionRef={positionRef} path={path} track={track} />
       )}
       <Car frame={frame} />
-      <Dashboard frame={frame} lapLabel={lapLabel} />
-      <SteeringWheel frame={frame} />
+      <SteeringWheel frame={frame} lapLabel={lapLabel} />
       <DriverEye frames={frames} positionRef={positionRef} />
     </Canvas>
   );

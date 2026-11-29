@@ -50,7 +50,18 @@ export interface StrategyDescriptor {
   liftBandM: [number, number];
   baseLiftM: number;
   governor: GovernorDescriptor;
+  /** Pulse periods for the amber (lift) and red (brake) cups, in seconds. */
+  cuePulsePeriodsS: [number, number];
+  learning: LearningDescriptor;
   availableSessions: { id: string; label: string }[];
+}
+
+export interface LearningDescriptor {
+  toleranceKwh: number;
+  baseStepM: number;
+  escalation: number;
+  maxBiasM: number;
+  confidenceLaps: number;
 }
 
 export interface GovernorDescriptor {
@@ -114,6 +125,38 @@ export interface ReplayFrame {
   compliancePct: number;
   /** Absolute lap distance of the upcoming braking zone (metres). */
   nextBrakeAtM: number;
+  /** 1 when the driver must be on the brakes now (red lamp). */
+  brakeCue: 0 | 1;
+  /** Learned lap-to-lap lift offset (positive = earlier). */
+  learnedBiasM: number;
+  lapPlannedKwh: number;
+  lapActualKwh: number;
+  /** Current-lap energy deviation from plan (kWh, positive = over). */
+  lapDeltaKwh: number;
+  /** Consecutive overspent laps. */
+  learningStreak: number;
+  learningStatus: "ON_PLAN" | "OVERSPENT" | "UNDERSPENT";
+  learningAdjustmentM: number;
+  learningConfidencePct: number;
+  /** Why the strategy is in its current state. */
+  explainCause: string;
+  explainAction: string;
+  /** Energy the recommended correction is expected to save (kWh). */
+  expectedRecoveryKwh: number;
+  /** Lap time the correction is expected to cost (s). */
+  expectedTimeLossS: number;
+  confidenceReason: string;
+  energyPerLapKwh: number;
+  remainingBudgetKwh: number;
+  canFinish: boolean;
+  finishVerdict: "PUSH" | "SAVE" | "HOLD" | "CRITICAL";
+  averagePaceKmh: number;
+  /** Index of the last completed corner for the strategy-delta toast. */
+  cornerIndex: number;
+  cornerDeltaKwh: number;
+  cornerCompliancePct: number;
+  /** Metres travelled since that corner ended. */
+  cornerDistanceM: number;
 }
 
 export interface EnergyBudget {
@@ -127,6 +170,19 @@ export interface EnergyBudget {
   trackLengthM: number;
 }
 
+export type LapStatus = "GREEN" | "YELLOW" | "RED" | "PARTIAL";
+
+export interface LiftEvent {
+  index: number;
+  timeS: number;
+  lapDistanceM: number;
+  plannedM: number;
+  actualM: number | null;
+  offsetM: number | null;
+  responseS: number | null;
+  kind: "ON_PLAN" | "EARLY" | "LATE" | "MISSED";
+}
+
 export interface LapSummary {
   lap: number;
   durationS: number;
@@ -137,6 +193,16 @@ export interface LapSummary {
   averageSpeedKmh: number;
   cueTransitions: number;
   complete: boolean;
+  socUsedPct: number;
+  averagePowerKw: number;
+  peakPowerKw: number;
+  liftEvents: number;
+  brakeEvents: number;
+  strategyChanges: number;
+  compliancePct: number;
+  deltaTargetKwh: number;
+  status: LapStatus;
+  liftTimeline: LiftEvent[];
 }
 
 export interface TrackPoint {
@@ -181,6 +247,13 @@ export interface ReplaySummary {
   predictedFinishSocPct: number;
   startSocPct: number;
   sampleRateHz: number;
+  confidencePct: number;
+  learningBiasM: number;
+  finishVerdict: "PUSH" | "SAVE" | "HOLD" | "CRITICAL";
+  canFinish: boolean;
+  averagePaceKmh: number;
+  lapsOnPlan: number;
+  lapsOffPlan: number;
 }
 
 export interface ReplaySession {

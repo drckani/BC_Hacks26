@@ -7,15 +7,17 @@
 A driver at speed has a few hundred milliseconds of spare attention per lap. Any
 interface that asks them to parse text, find a value, or react to motion competes
 with the corner ahead. The cockpit is therefore not a smaller dashboard; it is a
-car, a wheel, a cue and four small facts.
+car, a wheel, one lamp and seven glanceable facts.
 
 ## The cockpit
 
 The driver view is a real-time 3D scene (React Three Fiber), not a video or a
-chart: a carbon monocoque tub with the team's white and yellow stripe run, a
-stalk-mounted digital dash, a switch panel, outboard front suspension and a
-branded Formula SAE steering wheel with suede grips, button clusters and rotary
-selectors. The eye sits at 0.98 m, matching a seated FSAE driver.
+chart: a carbon monocoque tub with the team's white and yellow stripe run, wing
+mirrors, a switch panel, outboard front suspension and a flat-bottom Formula SAE
+steering wheel with suede grips, button clusters, rotary selectors and a screen
+in its face plate. There is no chassis-mounted monitor and no halo: both would
+sit in a driver's sight line. The eye sits at 0.98 m, matching a seated FSAE
+driver.
 
 The world moves, the car does not. Each display frame samples the telemetry
 stream at a fractional frame position, resolves the circuit pose at that lap
@@ -37,42 +39,50 @@ All of it is damped. Nothing snaps; the driver's head has mass.
 
 | Element | Where | Role |
 | --- | --- | --- |
-| Driver cue | LED bar on the wheel rim | The only changing instruction |
-| Speed | dash | Corner context |
-| Strategy | dash | Push / lift / critical, as a word |
-| Distance to braking | dash | When the window is about to open |
-| Pack level | dash | A short bar, no engineering detail |
-| Lap | dash footer | Where they are in the stint |
+| Driver cue | single lamp at the top of the wheel rim | The only changing instruction |
+| Speed | wheel screen | Corner context |
+| Lap | wheel screen | Where they are in the stint |
+| State of charge | wheel screen | Reserve awareness |
+| Battery bar | wheel screen | The same number, glanceable |
+| Strategy | wheel screen | Push / lift / critical, as a word |
+| Planned lift | wheel screen | Metres before the next braking zone |
+| Distance to brake | wheel screen | When to get on the pedal |
 
-The dash is chassis-mounted on a stalk above the wheel, as on the reference car,
-so it does not rotate with the steering. The cue lives on the rim where the
-driver's hands already are.
+The display lives on the wheel face, in the plate that used to carry the team
+logo. That is where a driver's eyes already return between corners, it rotates
+with the wheel, and it removes the floating monitor that used to block the view
+of the front wheels.
 
 No projected finish, no budget, no voltage, no margin, no confidence. Those are
 engineering facts and they stay on the engineering side of the split.
 
 ## The cue
 
-Seven LEDs at the **top centre of the steering wheel rim**, inside the driver's
-peripheral band but outside the road view.
+**One** lamp at the top centre of the wheel rim, inside the driver's peripheral
+band. It carries two instructions and is otherwise dark.
 
-| State | Behaviour | Period | Why |
+| State | Meaning | Behaviour | Period |
 | --- | --- | --- | --- |
-| GREEN | steady glow | — | "On strategy" is a state, not an event |
-| YELLOW | slow breath | 2.4 s | The lift instruction, calm enough to ignore between corners |
-| RED | stronger breath | 1.6 s | Urgent, still below the ~1 Hz band that starts to distract |
+| OFF | no action | dark | — |
+| AMBER | lift now | slow breath | 0.65 s (1.5 Hz) |
+| RED | brake now | slow breath | 0.8 s (1.25 Hz) |
 
-Colour and intensity are damped with a 0.4 s time constant, so a state change
-fades rather than flips. Nothing on the screen flashes, strobes, changes colour
-globally or reflows. The LEDs never blink faster than 0.63 Hz.
+Energy-critical situations are an earlier lift, so they stay amber rather than
+introducing a third colour that means a third action. The 1-2 Hz band is the one
+peripheral vision is most sensitive to.
+
+Only the lamp pulses. The screen keeps a steady brightness, so the cockpit never
+flashes as a whole and the driver's night vision is preserved.
 
 ## What is deliberately absent
 
 - No full-screen colour wash and no dashboard repaint on a cue.
 - No charts, tables, or engineering metrics in the cockpit.
-- No countdown, popups or toasts.
+- No countdown or modal popups. The only transient is a single line after a
+  corner ("you saved 0.007 kWh"), shown for 140 m and never during braking.
 - No audio in v1 (the cue layer is designed so a buzzer can mirror it later).
-- No numeric lift target; the cue is the target.
+- No paragraphs: the planned lift distance is a single number on the wheel
+  screen, not an instruction the driver has to parse.
 
 ## Accessibility
 

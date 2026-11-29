@@ -13,7 +13,7 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
   const socGain = summary.finishSocPct - summary.baselineFinishSocPct;
 
   return (
-    <div className="grid grid-cols-2 gap-px border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
+    <div className="grid grid-cols-2 gap-px border border-line bg-line md:grid-cols-4">
       <Metric
         label="Finish SoC"
         value={formatPercent(summary.finishSocPct)}
@@ -47,6 +47,18 @@ export function SessionStrip({ summary, strategy }: SessionStripProps) {
         label="Max DC power"
         value={`${formatNumber(summary.maxPowerKw, 1)} kW`}
         note={`limit ${formatNumber(strategy.limits.maxDcPowerKw, 0)} kW`}
+      />
+      <Metric
+        label="Strategy confidence"
+        value={formatPercent(summary.confidencePct, 0)}
+        note={`${summary.lapsOnPlan} green · ${summary.lapsOffPlan} red`}
+        tone={summary.confidencePct >= 70 ? "good" : "warn"}
+      />
+      <Metric
+        label="Finish verdict"
+        value={summary.finishVerdict}
+        note={`${formatNumber(summary.averagePaceKmh, 0)} km/h avg pace`}
+        tone={summary.canFinish ? "good" : "bad"}
       />
     </div>
   );

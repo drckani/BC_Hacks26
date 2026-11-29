@@ -75,6 +75,7 @@ class ReplayRunner:
         baseline = self._simulate(dataset, track, engine=None)
         self._attach_baseline(frames, baseline)
         self._annotate_compliance(frames)
+        self._annotate_corners(frames, track)
 
         lap_samples = [
             LapSample(
@@ -86,6 +87,14 @@ class ReplayRunner:
                 voltage_v=frame["voltageV"],
                 speed_kmh=frame["speedKmh"],
                 lift_cue=frame["liftCue"] == 1,
+                throttle_pct=frame["throttlePct"],
+                brake_pct=frame["brakePct"],
+                power_kw=frame["powerKw"],
+                lift_distance_m=frame["liftDistanceM"],
+                dist_to_next_brake_m=frame["distToNextBrakeM"],
+                expected_energy_kwh=frame["expectedEnergyKwh"],
+                compliance_pct=frame["compliancePct"],
+                mode=frame["mode"],
             )
             for frame in frames
         ]
@@ -113,6 +122,13 @@ class ReplayRunner:
             "predictedFinishSocPct": _round(final["predictedFinishSocPct"], 2),
             "startSocPct": _round(frames[0]["socPct"], 2),
             "sampleRateHz": CONTROL_RATE_HZ,
+            "confidencePct": _round(final["confidencePct"], 1),
+            "learningBiasM": _round(final["learnedBiasM"], 1),
+            "finishVerdict": final["finishVerdict"],
+            "canFinish": bool(final["canFinish"]),
+            "averagePaceKmh": _round(final["averagePaceKmh"], 2),
+            "lapsOnPlan": sum(1 for lap in laps if lap["status"] == "GREEN"),
+            "lapsOffPlan": sum(1 for lap in laps if lap["status"] == "RED"),
         }
 
         return ReplayBundle(
@@ -245,12 +261,40 @@ class ReplayRunner:
             deficit = decision.energy_deficit_kwh
             expected = decision.expected_energy_kwh
             confidence = decision.confidence_pct
+            brake_cue = 1 if decision.brake_cue else 0
+            learned_bias = decision.learned_bias_m
+            lap_planned = decision.lap_planned_kwh
+            lap_actual = decision.lap_actual_kwh
+            lap_delta = decision.lap_delta_kwh
+            learning_streak = decision.learning_streak
+            learning_status = decision.learning_status
+            learning_adjustment = decision.learning_adjustment_m
+            learning_confidence = decision.learning_confidence_pct
+            explain_cause = decision.explain_cause
+            explain_action = decision.explain_action
+            recovery = decision.expected_recovery_kwh
+            time_loss = decision.expected_time_loss_s
+            confidence_reason = decision.confidence_reason
+            energy_per_lap = decision.energy_per_lap_kwh
+            remaining_budget = decision.remaining_budget_kwh
+            can_finish = bool(decision.can_finish)
+            finish_verdict = decision.finish_verdict
+            average_pace = decision.average_pace_kmh
         else:
             mode, cue, cue_label, severity, pulse = "PUSH", "GREEN", "PUSH", 0.0, 0.0
             lift_cue, reason = 0, "baseline - unmanaged"
             projected, deviation = 0.0, 0.0
             budget_status, save_required, in_window = "ON_TARGET", False, False
             lift_distance = remaining_lift = deficit = expected = confidence = 0.0
+            brake_cue = 0
+            learned_bias = lap_planned = lap_actual = lap_delta = 0.0
+            learning_streak = 0
+            learning_status, learning_adjustment, learning_confidence = "ON_PLAN", 0.0, 0.0
+            explain_cause = explain_action = confidence_reason = ""
+            recovery = time_loss = energy_per_lap = remaining_budget = 0.0
+            can_finish = True
+            finish_verdict = "PUSH"
+            average_pace = 0.0
 
         return {
             "index": index,
@@ -299,6 +343,30 @@ class ReplayRunner:
             "nextBrakeAtM": _round(
                 (lap_distance_m + track_sample.dist_to_next_brake_m) % max(1.0, track_length_m), 1
             ),
+            "brakeCue": brake_cue,
+            "learnedBiasM": _round(learned_bias, 1),
+            "lapPlannedKwh": _round(lap_planned, 4),
+            "lapActualKwh": _round(lap_actual, 4),
+            "lapDeltaKwh": _round(lap_delta, 4),
+            "learningStreak": learning_streak,
+            "learningStatus": learning_status,
+            "learningAdjustmentM": _round(learning_adjustment, 1),
+            "learningConfidencePct": _round(learning_confidence, 1),
+            "explainCause": explain_cause,
+            "explainAction": explain_action,
+            "expectedRecoveryKwh": _round(recovery, 4),
+            "expectedTimeLossS": _round(time_loss, 2),
+            "confidenceReason": confidence_reason,
+            "energyPerLapKwh": _round(energy_per_lap, 4),
+            "remainingBudgetKwh": _round(remaining_budget, 4),
+            "canFinish": can_finish,
+            "finishVerdict": finish_verdict,
+            "averagePaceKmh": _round(average_pace, 2),
+            # Filled by the corner annotation pass below.
+            "cornerIndex": -1,
+            "cornerDeltaKwh": 0.0,
+            "cornerCompliancePct": 100.0,
+            "cornerDistanceM": 0.0,
         }
 
     @staticmethod
@@ -321,6 +389,60 @@ class ReplayRunner:
                         break
                     cursor += 1
             frame["compliancePct"] = round(100.0 * obeyed / total, 1) if total else 100.0
+
+    @staticmethod
+    def _annotate_corners(frames: list[dict[str, Any]], track: TrackModel) -> None:
+        """Stamp each frame with the last completed corner's energy delta.
+
+        The comparison is exact within the data we have: actual energy is the
+        change in cumulative kWh across the corner distance, planned energy is
+        the change in the governor's cumulative allowance over the same frames.
+        Nothing is modelled or estimated here.
+        """
+        corners = list(track.snapshot.corners)
+        if not corners:
+            return
+
+        lap_start = 0
+        while lap_start < len(frames):
+            lap = frames[lap_start]["lap"]
+            lap_end = lap_start
+            while lap_end + 1 < len(frames) and frames[lap_end + 1]["lap"] == lap:
+                lap_end += 1
+            rows = frames[lap_start : lap_end + 1]
+            completed: list[tuple[float, float, float, int, float]] = []
+            for index, corner in enumerate(corners):
+                inside = [
+                    row
+                    for row in rows
+                    if corner["startM"] <= row["lapDistanceM"] <= corner["endM"]
+                ]
+                if len(inside) < 3:
+                    continue
+                actual = inside[-1]["cumEnergyKwh"] - inside[0]["cumEnergyKwh"]
+                planned = inside[-1]["expectedEnergyKwh"] - inside[0]["expectedEnergyKwh"]
+                delta = actual - planned
+                compliance = (
+                    max(0.0, min(150.0, 100.0 * planned / actual))
+                    if actual > 1e-6
+                    else 100.0
+                )
+                completed.append(
+                    (corner["endM"], delta, compliance, index, inside[-1]["timeS"])
+                )
+
+            for row in rows:
+                best: tuple[float, float, float, int, float] | None = None
+                for entry in completed:
+                    if row["lapDistanceM"] >= entry[0]:
+                        best = entry
+                if best is None:
+                    continue
+                row["cornerIndex"] = best[3]
+                row["cornerDeltaKwh"] = _round(best[1], 4)
+                row["cornerCompliancePct"] = _round(best[2], 1)
+                row["cornerDistanceM"] = _round(row["lapDistanceM"] - best[0], 1)
+            lap_start = lap_end + 1
 
     @staticmethod
     def _attach_baseline(

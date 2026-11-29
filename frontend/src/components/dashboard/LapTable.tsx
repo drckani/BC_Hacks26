@@ -1,27 +1,65 @@
-import type { LapSummary } from "@shared/contracts";
+import type { LapStatus, LapSummary } from "@shared/contracts";
 import { Panel } from "@/components/primitives/Panel";
-import { formatLap, formatNumber } from "@/lib/format";
+import { formatLap, formatNumber, formatPercent, formatSigned } from "@/lib/format";
 
 interface LapTableProps {
   laps: LapSummary[];
   activeLap: number;
 }
 
-/** Per-lap ledger: the fastest way to spot a lap that spent too much energy. */
+const STATUS_TONE: Record<LapStatus, string> = {
+  GREEN: "text-accent",
+  YELLOW: "text-caution",
+  RED: "text-critical",
+  PARTIAL: "text-ink-faint",
+};
+
+const STATUS_ROW: Record<LapStatus, string> = {
+  GREEN: "border-l-accent/70",
+  YELLOW: "border-l-caution/70",
+  RED: "border-l-critical/70",
+  PARTIAL: "border-l-line",
+};
+
+/**
+ * Per-lap ledger.
+ *
+ * Colour is the verdict, not decoration: green finished at or under the energy
+ * target, amber is a small overspend, red needs correction or a driver who is
+ * ignoring the cues. Every column is computed from that lap's frames.
+ */
 export function LapTable({ laps, activeLap }: LapTableProps) {
+  const onPlan = laps.filter((lap) => lap.status === "GREEN").length;
+  const offPlan = laps.filter((lap) => lap.status === "RED").length;
+
   return (
-    <Panel title="Lap analysis" action={<span className="eyebrow">{laps.length} laps</span>} bodyClassName="p-0">
-      <div className="max-h-[256px] overflow-y-auto">
-        <table className="w-full border-collapse text-[11px]">
-          <thead className="sticky top-0 bg-panel-raised text-left">
+    <Panel
+      title="Lap analysis"
+      action={
+        <span className="flex items-center gap-3 text-[10px] uppercase tracking-[0.12em]">
+          <span className="text-accent">{onPlan} green</span>
+          <span className="text-critical">{offPlan} red</span>
+          <span className="text-ink-faint">{laps.length} laps</span>
+        </span>
+      }
+      bodyClassName="p-0"
+    >
+      <div className="max-h-[320px] overflow-auto">
+        <table className="w-full min-w-[720px] border-collapse text-[11px]">
+          <thead className="sticky top-0 z-10 bg-panel-raised text-left">
             <tr className="text-ink-faint">
               <th className="py-1.5 pl-3 font-normal">Lap</th>
               <th className="py-1.5 text-right font-normal">Time</th>
               <th className="py-1.5 text-right font-normal">Energy</th>
-              <th className="py-1.5 text-right font-normal">Lift</th>
+              <th className="py-1.5 text-right font-normal">Δ target</th>
+              <th className="py-1.5 text-right font-normal">SoC used</th>
+              <th className="py-1.5 text-right font-normal">Avg kW</th>
+              <th className="py-1.5 text-right font-normal">Peak kW</th>
+              <th className="py-1.5 text-right font-normal">Lifts</th>
+              <th className="py-1.5 text-right font-normal">Brakes</th>
+              <th className="py-1.5 text-right font-normal">Strat</th>
               <th className="py-1.5 text-right font-normal">Min V</th>
-              <th className="py-1.5 text-right font-normal">Avg</th>
-              <th className="py-1.5 pr-3 text-right font-normal">Cues</th>
+              <th className="py-1.5 pr-3 text-right font-normal">Compl.</th>
             </tr>
           </thead>
           <tbody>
@@ -30,18 +68,35 @@ export function LapTable({ laps, activeLap }: LapTableProps) {
               return (
                 <tr
                   key={lap.lap}
-                  className={`border-t border-line/70 ${isActive ? "bg-panel-raised text-ink" : "text-ink-muted"}`}
+                  className={`border-t border-l-2 border-line/70 ${STATUS_ROW[lap.status]} ${
+                    isActive ? "bg-panel-raised text-ink" : "text-ink-muted"
+                  }`}
                 >
-                  <td className="py-1 pl-3">
-                    <span className={isActive ? "text-data" : ""}>{String(lap.lap).padStart(2, "0")}</span>
+                  <td className="py-1 pl-2">
+                    <span className={isActive ? "text-data" : ""}>
+                      {String(lap.lap).padStart(2, "0")}
+                    </span>
                     {!lap.complete && <span className="ml-1 text-[9px] text-ink-faint">partial</span>}
                   </td>
                   <td className="tabular py-1 text-right">{formatLap(lap.durationS)}</td>
                   <td className="tabular py-1 text-right">{formatNumber(lap.energyKwh, 3)}</td>
-                  <td className="tabular py-1 text-right">{formatNumber(lap.liftDutyPct, 1)}%</td>
+                  <td className={`tabular py-1 text-right ${STATUS_TONE[lap.status]}`}>
+                    {formatSigned(lap.deltaTargetKwh, 3)}
+                  </td>
+                  <td className="tabular py-1 text-right">{formatNumber(lap.socUsedPct, 1)}%</td>
+                  <td className="tabular py-1 text-right">{formatNumber(lap.averagePowerKw, 0)}</td>
+                  <td className="tabular py-1 text-right">{formatNumber(lap.peakPowerKw, 0)}</td>
+                  <td className="tabular py-1 text-right">{lap.liftEvents}</td>
+                  <td className="tabular py-1 text-right">{lap.brakeEvents}</td>
+                  <td className="tabular py-1 text-right">{lap.strategyChanges}</td>
                   <td className="tabular py-1 text-right">{formatNumber(lap.minVoltageV, 1)}</td>
-                  <td className="tabular py-1 text-right">{formatNumber(lap.averageSpeedKmh, 0)}</td>
-                  <td className="tabular py-1 pr-3 text-right">{lap.cueTransitions}</td>
+                  <td
+                    className={`tabular py-1 pr-3 text-right ${
+                      lap.compliancePct >= 80 ? "text-ink" : "text-caution"
+                    }`}
+                  >
+                    {formatPercent(lap.compliancePct, 0)}
+                  </td>
                 </tr>
               );
             })}

@@ -102,6 +102,18 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
         ? "var(--color-caution)"
         : "var(--color-accent)";
 
+  const n = track.points.length;
+  const pointIndex = Math.min(n - 1, Math.max(0, Math.round(frame.lapDistanceM)));
+  const aheadPoint = track.points[(pointIndex + 4) % n] ?? carPoint;
+  const headingDeg =
+    carPoint && aheadPoint
+      ? (Math.atan2(aheadPoint.xM - carPoint.xM, -(aheadPoint.zM - carPoint.zM)) * 180) / Math.PI
+      : 0;
+  const progressPct = track.lengthM > 0 ? (frame.lapDistanceM / track.lengthM) * 100 : 0;
+  const currentCorner = track.corners.find(
+    (corner) => frame.lapDistanceM >= corner.startM && frame.lapDistanceM <= corner.endM,
+  );
+
   const completed = windows.filter((window) => window.endIndex <= frame.index);
   const current = windows.find(
     (window) => window.startIndex <= frame.index && window.endIndex >= frame.index,
@@ -128,6 +140,31 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
         >
           <path d={geometry.path} fill="none" stroke="var(--color-line)" strokeWidth={11} strokeLinejoin="round" />
           <path d={geometry.path} fill="none" stroke="var(--color-line-strong)" strokeWidth={1.5} strokeLinejoin="round" />
+
+          {/* Corners already driven this lap. */}
+          {track.corners
+            .filter((corner) => corner.endM <= frame.lapDistanceM)
+            .map((corner) => (
+              <path
+                key={`done-${corner.startM}`}
+                d={geometry.pathBetween(corner.startM, corner.endM)}
+                fill="none"
+                stroke="var(--color-accent)"
+                strokeWidth={3.5}
+                strokeOpacity={0.4}
+                strokeLinecap="round"
+              />
+            ))}
+
+          {currentCorner && (
+            <path
+              d={geometry.pathBetween(currentCorner.startM, currentCorner.endM)}
+              fill="none"
+              stroke="var(--color-data)"
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          )}
 
           {geometry.zones.map((zone, index) => (
             <path
@@ -179,11 +216,15 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
             transition={{ type: "spring", stiffness: 160, damping: 26, mass: 0.5 }}
           >
             <circle r={10} fill={cueColor} opacity={0.14} />
+            {/* Heading arrow: shows which way the car is pointing, not just where it is. */}
+            <g transform={`rotate(${headingDeg})`}>
+              <path d="M0 -9 L4.5 -1 L0 -3 L-4.5 -1 Z" fill={cueColor} />
+            </g>
             <motion.circle
-              r={4}
+              r={3.5}
               fill={cueColor}
               animate={{ opacity: frame.liftCue ? [0.55, 1, 0.55] : 1 }}
-              transition={{ duration: frame.pulsePeriodS || 2.4, repeat: Infinity }}
+              transition={{ duration: frame.pulsePeriodS || 0.7, repeat: Infinity }}
             />
           </motion.g>
 
@@ -199,7 +240,19 @@ export function TrackMapPanel({ track, frame, frames }: TrackMapPanelProps) {
 
         <div className="flex min-w-0 flex-1 flex-col justify-between">
           <div>
-            <div className="eyebrow">Braking zones</div>
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.1em] text-ink-faint">
+              <span>Lap progress</span>
+              <span className="tabular text-ink">{Math.round(progressPct)}%</span>
+            </div>
+            <div className="mt-1 h-1 w-full bg-line">
+              <div className="h-full bg-data" style={{ width: `${Math.min(100, progressPct)}%` }} />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-ink-muted">
+              <span>Next braking zone</span>
+              <span className="tabular text-ink">{Math.round(frame.distToNextBrakeM)} m</span>
+            </div>
+
+            <div className="eyebrow mt-3">Braking zones</div>
             <div className="mt-1.5 space-y-1">
               {track.zones.map((zone) => {
                 const distance = frame.lapDistanceM;

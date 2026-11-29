@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { StatusScreen } from "@/components/layout/StatusScreen";
-import { CockpitView } from "@/components/cockpit/CockpitView";
+// The cockpit pulls in three.js; loading it lazily keeps the first paint and
+// the engineering dashboard out of that cost entirely.
+const CockpitView = lazy(() =>
+  import("@/components/cockpit/CockpitView").then((module) => ({ default: module.CockpitView })),
+);
 import { LiveView } from "@/components/live/LiveView";
 import { EngineeringDashboard } from "@/components/dashboard/EngineeringDashboard";
 import { useRaceWorkspace } from "@/hooks/useRaceWorkspace";
@@ -58,13 +62,17 @@ export default function App() {
       ) : view === "cockpit" ? (
         <main className="min-h-0 flex-1 overflow-y-auto p-3">
           <div className="mx-auto h-full max-w-[880px]">
-            <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
+            <Suspense fallback={<div className="p-4 text-sm text-ink-muted">Loading cockpit…</div>}>
+              <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
+            </Suspense>
           </div>
         </main>
       ) : (
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:grid lg:grid-cols-[minmax(340px,0.42fr)_1fr] lg:gap-3 lg:overflow-hidden">
           <div className="min-h-[600px] lg:min-h-0 lg:h-full">
-            <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
+            <Suspense fallback={<div className="p-4 text-sm text-ink-muted">Loading cockpit…</div>}>
+              <CockpitView bundle={workspace.bundle} clock={clock} frame={frame} />
+            </Suspense>
           </div>
           <EngineeringDashboard
             bundle={workspace.bundle}

@@ -25,6 +25,18 @@ export default defineConfig({
       "@shared": path.resolve(__dirname, "../shared/src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // three.js is the cockpit's renderer and nothing else uses it, so it is
+        // its own chunk: the dashboard and the replay tables never pay for it.
+        manualChunks: {
+          three: ["three"],
+          react: ["react", "react-dom"],
+        },
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     port: 3000,

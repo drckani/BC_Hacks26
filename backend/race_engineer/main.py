@@ -6,17 +6,30 @@ deterministic replay caches; it can be scaled horizontally without coordination.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from . import __version__
+from .api.dependencies import get_replay_service
 from .api.routes import router
 from .config import Settings
 
 settings = Settings.load()
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Warm the replay cache off the event loop so a restart does not make the
+    # first request pay 12 s per session.
+    get_replay_service().warm()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="FSAE Race Engineer Platform",
     version=__version__,
     description=(

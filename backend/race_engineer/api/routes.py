@@ -7,8 +7,6 @@ looking at the same run.
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -16,7 +14,7 @@ from fsae_strategy import STRATEGY_VERSION
 
 from ..datasets import SESSION_DEFINITIONS, DatasetRepository
 from ..services.replay_service import ReplayService
-from ..simulation.runner import REPLAY_SCHEMA, strategy_descriptor
+from ..simulation.runner import strategy_descriptor
 from .dependencies import get_replay_service, get_repository
 from .live import router as live_router
 from .schemas import HealthResponse, SessionInfo, StrategyDescriptor
@@ -63,7 +61,7 @@ def get_replay(
     service: ReplayService = Depends(get_replay_service),
 ) -> JSONResponse:
     try:
-        bundle = service.replay(session_id)
+        payload = service.payload(session_id)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Unknown session '{session_id}'") from None
     except FileNotFoundError as error:
@@ -71,13 +69,4 @@ def get_replay(
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
 
-    payload: dict[str, Any] = {
-        "replaySchema": REPLAY_SCHEMA,
-        "session": bundle.session,
-        "frames": bundle.frames,
-        "laps": bundle.laps,
-        "summary": bundle.summary,
-        "track": bundle.track,
-        "strategy": bundle.strategy,
-    }
     return JSONResponse(payload)

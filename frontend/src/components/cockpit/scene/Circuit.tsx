@@ -1,311 +1,132 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import type { TrackZone } from "@shared/contracts";
-import { TrackPath } from "@/simulation/trackPath";
+import type { TrackPoint, TrackZone } from "@shared/contracts";
+import { useMemo } from "react";
+
+const ASPHALT = "#3b434a";
+const GRASS = "#16281c";
+const EDGE = "#c9d4da";
+const KERB_RED = "#c8393d";
 
 /**
- * Static circuit, built once from the smoothed path.
- *
- * Everything here is geometry that never changes during playback: the world
- * moves under the car, not the other way round, so this subtree is created once
- * and only ever transformed. Widths are Formula SAE: a 4.6 m wide autocross
- * course with 0.12 m painted edges, a half-metre kerb on the corner insides and
- * marker cones around every braking zone.
+ * Static circuit meshes. Built once per track: the world moves under the car,
+ * so nothing here is rebuilt during playback.
  */
+export function Circuit({ points, zones }: { points: TrackPoint[]; zones: TrackZone[] }) {
+  const flat = useMemo(() => points.map((point) => ({ x: point.xM, z: point.zM })), [points]);
 
-const ROAD_WIDTH_M = 6.4;
-const EDGE_WIDTH_M = 0.12;
-const KERB_WIDTH_M = 0.5;
-const KERB_GAP_M = 0.08;
-const CONE_OFFSET_M = ROAD_WIDTH_M / 2 + 0.9;
-const ASPHALT = "#4a4e50";
-const GRASS = "#46603a";
+  const ribbon = useMemo(() => buildRibbon(flat, 0, 7.2, 0.02), [flat]);
+  const leftEdge = useMemo(() => buildRibbon(flat, 3.35, 0.16, 0.03), [flat]);
+  const rightEdge = useMemo(() => buildRibbon(flat, -3.35, 0.16, 0.03), [flat]);
 
-function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("2D canvas unavailable");
-  return [canvas, context];
+  const markers = useMemo(() => buildMarkers(flat, zones), [flat, zones]);
+
+  return (
+    <group>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, 0]} receiveShadow>
+        <planeGeometry args={[900, 900]} />
+        <meshStandardMaterial color={GRASS} roughness={1} metalness={0} />
+      </mesh>
+
+      <mesh geometry={ribbon}>
+        <meshStandardMaterial color={ASPHALT} roughness={0.92} metalness={0.04} />
+      </mesh>
+      <mesh geometry={leftEdge}>
+        <meshStandardMaterial color={EDGE} roughness={0.7} metalness={0} />
+      </mesh>
+      <mesh geometry={rightEdge}>
+        <meshStandardMaterial color={EDGE} roughness={0.7} metalness={0} />
+      </mesh>
+
+      {/* Start / finish line. */}
+      {flat.length > 2 && (
+        <mesh position={[flat[0].x, 0.035, flat[0].z]} rotation-y={headingAt(flat, 0)}>
+          <boxGeometry args={[7.0, 0.01, 0.5]} />
+          <meshStandardMaterial color="#e9eef1" roughness={0.6} />
+        </mesh>
+      )}
+
+      {markers.map((marker, index) => (
+        <group key={index} position={[marker.x, 0, marker.z]} rotation-y={marker.yaw}>
+          <mesh position={[0, 0.55, 0]}>
+            <boxGeometry args={[1.5, 0.55, 0.04]} />
+            <meshStandardMaterial color={KERB_RED} emissive={KERB_RED} emissiveIntensity={0.35} />
+          </mesh>
+          <mesh position={[0, 0.2, 0]}>
+            <boxGeometry args={[0.06, 0.4, 0.06]} />
+            <meshStandardMaterial color="#8d969c" />
+          </mesh>
+          {[-2.4, 2.4].map((offset) => (
+            <mesh key={offset} position={[offset, 0.16, 0.4]}>
+              <coneGeometry args={[0.12, 0.32, 10]} />
+              <meshStandardMaterial color="#f4a63a" roughness={0.6} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
 }
 
-/** Coarse aggregate plus a few darker patches: asphalt at arm's length. */
-function createAsphaltTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const [canvas, context] = makeCanvas(size);
-  context.fillStyle = ASPHALT;
-  context.fillRect(0, 0, size, size);
-  for (let index = 0; index < 9000; index += 1) {
-    const value = 55 + Math.random() * 55;
-    context.fillStyle = `rgba(${value},${value + 2},${value + 3},0.5)`;
-    const radius = Math.random() < 0.85 ? 1 : 2;
-    context.fillRect(Math.random() * size, Math.random() * size, radius, radius);
-  }
-  for (let patch = 0; patch < 12; patch += 1) {
-    context.fillStyle = `rgba(38,40,42,${0.05 + Math.random() * 0.08})`;
-    context.beginPath();
-    context.ellipse(
-      Math.random() * size,
-      Math.random() * size,
-      12 + Math.random() * 40,
-      6 + Math.random() * 22,
-      Math.random() * Math.PI,
-      0,
-      Math.PI * 2,
-    );
-    context.fill();
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  texture.repeat.set(1, 1);
-  return texture;
+function headingAt(points: { x: number; z: number }[], index: number): number {
+  const a = points[index];
+  const b = points[(index + 1) % points.length];
+  return Math.PI - Math.atan2(b.x - a.x, b.z - a.z);
 }
 
-export function createGrassTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const [canvas, context] = makeCanvas(size);
-  context.fillStyle = GRASS;
-  context.fillRect(0, 0, size, size);
-  for (let index = 0; index < 26000; index += 1) {
-    const shade = Math.random();
-    context.fillStyle =
-      shade < 0.5
-        ? `rgba(58,84,46,${0.25 + Math.random() * 0.4})`
-        : shade < 0.85
-          ? `rgba(92,116,62,${0.2 + Math.random() * 0.35})`
-          : `rgba(120,124,74,${0.15 + Math.random() * 0.3})`;
-    context.fillRect(Math.random() * size, Math.random() * size, 1, 1 + Math.random() * 2);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.repeat.set(220, 220);
-  return texture;
-}
-
-function createKerbTexture(): THREE.CanvasTexture {
-  const size = 64;
-  const [canvas, context] = makeCanvas(size);
-  context.fillStyle = "#e8e8e2";
-  context.fillRect(0, 0, size, size);
-  context.fillStyle = "#c8322f";
-  context.fillRect(0, 0, size / 2, size);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-interface RibbonOptions {
-  offset: number;
-  width: number;
-  /** Height above the asphalt at each sample (metres). */
-  height: number;
-  /** Texture repeats per metre along the ribbon. */
-  repeatPerMetre: number;
-  mask?: boolean[];
-}
-
-/**
- * A strip that follows the centreline. Vertices are shared per sample and the
- * loop is closed across the seam, so there is no wedge of missing asphalt at
- * the start line.
- */
-function buildRibbon(path: TrackPath, options: RibbonOptions): THREE.BufferGeometry {
-  const { offset, width, height, repeatPerMetre, mask } = options;
-  const count = path.count;
+function buildRibbon(
+  points: { x: number; z: number }[],
+  lateralOffset: number,
+  width: number,
+  height: number,
+): THREE.BufferGeometry {
   const half = width / 2;
-  const positions = new Float32Array(count * 2 * 3);
-  const uvs = new Float32Array(count * 2 * 2);
+  const positions: number[] = [];
   const indices: number[] = [];
-
+  const count = points.length;
   for (let index = 0; index < count; index += 1) {
-    const x = path.xs[index];
-    const z = path.zs[index];
-    const nx = path.nx[index];
-    const nz = path.nz[index];
-    const cx = x + nx * offset;
-    const cz = z + nz * offset;
-    const base = index * 6;
-    positions[base] = cx + nx * half;
-    positions[base + 1] = height;
-    positions[base + 2] = cz + nz * half;
-    positions[base + 3] = cx - nx * half;
-    positions[base + 4] = height;
-    positions[base + 5] = cz - nz * half;
-    const uv = index * 4;
-    uvs[uv] = 0;
-    uvs[uv + 1] = index * repeatPerMetre;
-    uvs[uv + 2] = 1;
-    uvs[uv + 3] = index * repeatPerMetre;
-
-    const next = (index + 1) % count;
-    if (mask && (!mask[index] || !mask[next])) continue;
-    const a = index * 2;
-    const b = a + 1;
-    const c = next * 2;
-    const d = c + 1;
-    indices.push(a, b, c, b, d, c);
+    const previous = points[(index - 1 + count) % count];
+    const next = points[(index + 1) % count];
+    const dx = next.x - previous.x;
+    const dz = next.z - previous.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const nx = -dz / length;
+    const nz = dx / length;
+    const point = points[index];
+    const cx = point.x + nx * lateralOffset;
+    const cz = point.z + nz * lateralOffset;
+    positions.push(cx + nx * half, height, cz + nz * half);
+    positions.push(cx - nx * half, height, cz - nz * half);
+    if (index > 0) {
+      const a = (index - 1) * 2;
+      const b = a + 1;
+      const c = index * 2;
+      const d = c + 1;
+      // Counter-clockwise from above so the surface faces the sky.
+      indices.push(a, c, b, b, c, d);
+    }
   }
+  // The loop is left open by one quad: closing it across the seam folds the
+  // strip and renders as a black wedge on the start line.
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
 
-function coneMatrices(path: TrackPath, zones: TrackZone[]): THREE.Matrix4[] {
-  const matrices: THREE.Matrix4[] = [];
-  const matrix = new THREE.Matrix4();
-  const transform = new THREE.Matrix4();
-  const offset = new THREE.Vector3();
-  const rotation = new THREE.Quaternion();
-  const scale = new THREE.Vector3(1, 1, 1);
-  // A marker every 24 m down both edges, then a tighter cluster into each
-  // braking zone, which is how an FSAE course is pegged out.
-  for (let distance = 0; distance < path.count; distance += 24) {
-    const index = distance % path.count;
-    for (const side of [-1, 1]) {
-      offset.set(
-        path.xs[index] + path.nx[index] * CONE_OFFSET_M * side,
-        0.15,
-        path.zs[index] + path.nz[index] * CONE_OFFSET_M * side,
-      );
-      transform.compose(offset, rotation, scale);
-      matrices.push(matrix.clone().copy(transform));
-    }
-  }
-  for (const zone of zones) {
-    for (let back = 0; back <= 2; back += 1) {
-      const distance = (zone.startM - back * 4 + path.count) % path.count;
-      const index = Math.round(distance) % path.count;
-      for (const side of [-1, 1]) {
-        offset.set(
-          path.xs[index] + path.nx[index] * CONE_OFFSET_M * side,
-          0.15,
-          path.zs[index] + path.nz[index] * CONE_OFFSET_M * side,
-        );
-        transform.compose(offset, rotation, scale);
-        matrices.push(matrix.clone().copy(transform));
-      }
-    }
-  }
-  return matrices;
-}
-
-export function Circuit({ path, zones }: { path: TrackPath; zones: TrackZone[] }) {
-  const asphalt = useMemo(createAsphaltTexture, []);
-  const kerb = useMemo(createKerbTexture, []);
-
-  const road = useMemo(
-    () => buildRibbon(path, { offset: 0, width: ROAD_WIDTH_M, height: 0.01, repeatPerMetre: 0.25 }),
-    [path],
-  );
-  const edgeLeft = useMemo(
-    () =>
-      buildRibbon(path, {
-        offset: ROAD_WIDTH_M / 2 - EDGE_WIDTH_M / 2,
-        width: EDGE_WIDTH_M,
-        height: 0.014,
-        repeatPerMetre: 0.1,
-      }),
-    [path],
-  );
-  const edgeRight = useMemo(
-    () =>
-      buildRibbon(path, {
-        offset: -(ROAD_WIDTH_M / 2 - EDGE_WIDTH_M / 2),
-        width: EDGE_WIDTH_M,
-        height: 0.014,
-        repeatPerMetre: 0.1,
-      }),
-    [path],
-  );
-
-  const kerbMask = useMemo(() => {
-    const mask: boolean[] = [];
-    for (let index = 0; index < path.count; index += 1) {
-      mask.push(Math.abs(path.curvature[index]) > 0.011);
-    }
-    return mask;
-  }, [path]);
-
-  const kerbInner = useMemo(
-    () =>
-      buildRibbon(path, {
-        offset: ROAD_WIDTH_M / 2 + KERB_GAP_M + KERB_WIDTH_M / 2,
-        width: KERB_WIDTH_M,
-        height: 0.008,
-        repeatPerMetre: 0.5,
-        mask: kerbMask,
-      }),
-    [path, kerbMask],
-  );
-  const kerbOuter = useMemo(
-    () =>
-      buildRibbon(path, {
-        offset: -(ROAD_WIDTH_M / 2 + KERB_GAP_M + KERB_WIDTH_M / 2),
-        width: KERB_WIDTH_M,
-        height: 0.008,
-        repeatPerMetre: 0.5,
-        mask: kerbMask,
-      }),
-    [path, kerbMask],
-  );
-
-  const cones = useMemo(() => coneMatrices(path, zones), [path, zones]);
-  const coneRef = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => {
-    const mesh = coneRef.current;
-    if (!mesh) return;
-    cones.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-  }, [cones]);
-
-  const startPose = path.poseAt(0);
-
-  return (
-    <group>
-      <mesh geometry={road} frustumCulled={false}>
-        <meshStandardMaterial map={asphalt} color="#ffffff" roughness={0.95} metalness={0.02} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
-      </mesh>
-      <mesh geometry={edgeLeft} frustumCulled={false}>
-        <meshStandardMaterial color="#e6e9e6" roughness={0.65} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
-      </mesh>
-      <mesh geometry={edgeRight} frustumCulled={false}>
-        <meshStandardMaterial color="#e6e9e6" roughness={0.65} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
-      </mesh>
-      <mesh geometry={kerbInner} frustumCulled={false}>
-        <meshStandardMaterial map={kerb} color="#ffffff" roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
-      </mesh>
-      <mesh geometry={kerbOuter} frustumCulled={false}>
-        <meshStandardMaterial map={kerb} color="#ffffff" roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
-      </mesh>
-
-      {/* Start / finish line. */}
-      <mesh
-        position={[startPose.x, 0.016, startPose.z]}
-        rotation-y={startPose.yaw}
-        frustumCulled={false}
-      >
-        <boxGeometry args={[ROAD_WIDTH_M - 0.2, 0.008, 0.6]} />
-        <meshStandardMaterial color="#eceee8" roughness={0.6} />
-      </mesh>
-
-      {/* Braking-zone marker cones, one draw call for the whole circuit. */}
-      <instancedMesh ref={coneRef} args={[undefined, undefined, Math.max(1, cones.length)]} frustumCulled={false}>
-        <coneGeometry args={[0.11, 0.3, 10]} />
-        <meshStandardMaterial color="#e8621f" roughness={0.75} metalness={0} />
-      </instancedMesh>
-    </group>
-  );
+function buildMarkers(points: { x: number; z: number }[], zones: TrackZone[]) {
+  return zones.map((zone) => {
+    const index = Math.min(points.length - 1, Math.max(0, Math.round(zone.startM)));
+    const point = points[index];
+    const next = points[(index + 4) % points.length];
+    const dx = next.x - point.x;
+    const dz = next.z - point.z;
+    const length = Math.hypot(dx, dz) || 1;
+    return {
+      x: point.x + (-dz / length) * 4.6,
+      z: point.z + (dx / length) * 4.6,
+      yaw: Math.PI - Math.atan2(dx, dz) + Math.PI / 2,
+    };
+  });
 }

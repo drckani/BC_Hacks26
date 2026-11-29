@@ -4,7 +4,10 @@ import { fetchReplay, fetchSessions } from "@/lib/api";
 
 export type WorkspaceStatus = "loading" | "ready" | "error";
 
-const PREFERRED_SESSION = "unmanaged-flatout";
+// The platform default: a balanced lift-and-coast stint. The flat-out baseline
+// sits in ENERGY_CRITICAL for all 22 laps, so opening on it left the driver cue
+// reading "LIFT NOW - CRITICAL" from the first corner to the flag.
+const PREFERRED_SESSION = "lift-coast-benchmark";
 
 export interface RaceWorkspace {
   sessions: SessionInfo[];

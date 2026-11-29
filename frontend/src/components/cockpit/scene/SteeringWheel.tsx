@@ -25,8 +25,8 @@ const SUEDE = "#1d1e21";
 const TRIM = "#3a4349";
 
 const WHEELBASE_M = 1.6;
-const STEER_RATIO = 3.4;
-const MAX_STEER_RAD = 0.6;
+const STEER_RATIO = 10;
+const MAX_STEER_RAD = 1.1;
 
 const LAMP_ON = new THREE.Color("#ffc21f");
 const LAMP_OFF = new THREE.Color("#2a2412");
@@ -89,9 +89,13 @@ export function SteeringWheel({
   const mapDial = useMemo(() => createDial(5, "#e04a4a", "MAP"), []);
   const plate = useMemo(buildPlate, []);
   const steer = useRef({ angle: 0, velocity: 0 });
-  const lighting = useRef({ on: false, since: 0 });
 
   const lifting = frame.drivePhase === "LIFT";
+  // The lamp follows the cue the driver is actually being given: YELLOW is
+  // "LIFT NOW". The coast-band flag behind `drivePhase` only covers the middle of
+  // the band, so keying the lamp to it left the lamp dark through most of a
+  // lift call - which is the bug this replaces.
+  const cueLift = frame.driverCue === "YELLOW";
   const mode = driverMode(frame);
   const batteryWarning =
     frame.mode === "ENERGY_CRITICAL" || frame.finishVerdict === "CRITICAL";
@@ -130,26 +134,20 @@ export function SteeringWheel({
     const dt = Math.min(delta, 0.05);
     const elapsed = state.clock.elapsedTime;
 
-    // Cue lamp: one blink burst the moment the lift point arrives, then steady
-    // until the brakes are used. Never before the point, never repeated.
-    if (lifting && !lighting.current.on) {
-      lighting.current.on = true;
-      lighting.current.since = elapsed;
-    } else if (!lifting && lighting.current.on) {
-      lighting.current.on = false;
-    }
+    // Cue lamp: the yellow LED above the red button flashes for as long as the
+    // lift cue is up, and is dark otherwise. The period comes from the strategy
+    // when it publishes one, so the lamp and the on-screen cue breathe together.
     if (lamp.current) {
-      if (!lifting) {
+      if (!cueLift) {
         lamp.current.color.copy(LAMP_OFF);
         lamp.current.emissive.copy(LAMP_OFF);
         lamp.current.emissiveIntensity = 0;
       } else {
-        const age = elapsed - lighting.current.since;
-        const blinking = age < 0.8;
-        const bright = blinking ? Math.floor(age / 0.11) % 2 === 0 : true;
+        const period = frame.pulsePeriodS > 0.2 ? frame.pulsePeriodS : 0.62;
+        const bright = Math.sin((elapsed / period) * Math.PI * 2) > -0.2;
         lamp.current.color.copy(LAMP_ON);
         lamp.current.emissive.copy(LAMP_ON);
-        lamp.current.emissiveIntensity = bright ? 4.2 : 0.15;
+        lamp.current.emissiveIntensity = bright ? 4.6 : 0.12;
       }
     }
 
@@ -170,7 +168,7 @@ export function SteeringWheel({
   });
 
   return (
-    <group position={[0, 0.595, -0.185]} rotation-x={-0.56} scale={1.06}>
+    <group position={[0, 0.612, -0.255]} rotation-x={-0.56} scale={1.14}>
       <group ref={wheel}>
         {/* Carbon face plate. */}
         <mesh geometry={plate}>

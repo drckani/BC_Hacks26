@@ -266,14 +266,15 @@ cap) and fed to the planner as the same stock of energy a charge deficit is, so
 voltage and state of charge now ask for the same thing in the same unit. The
 earlier version lengthened a per-lap band in metres and aimed it at the
 highest-power stretch; that band machinery has since been deleted (see below),
-and the voltage path still clears the gate: min pack voltage 408.4 V at nominal
-resistance and 395.2 V at x1.25, on the time-optimal stint that used to fail.
+and the voltage path still clears the gate: min pack voltage 407.3 V at nominal
+resistance and 394.9 V at x1.25 (2.9 V above the 392 V gate, a thin margin), on the
+time-optimal stint that used to fail. Measured on the current planner.
 
 | IR | before | after |
 |---|---|---|
-| x1.00 | ds5 394.7 V | 410.4 V |
-| x1.25 | ds5 **FAIL 374.8 V** | 398.3 V, no failure |
-| x1.50 | ds1, ds5 fail | ds1, ds5 still fail (reported) |
+| x1.00 | ds5 394.7 V | ds5 407.3 V |
+| x1.25 | ds5 **FAIL 374.8 V** | ds5 394.9 V, no failure |
+| x1.50 | ds1, ds5 fail | ds1 (387.7 V) and ds5 (355.1 V) still fail, reported |
 | x1.75, x2.00 | all fail | all fail |
 
 ### Cueing per braking zone, and what it costs

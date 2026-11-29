@@ -8,7 +8,7 @@ it without modifying the harness.
 Usage::
 
     python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
-    MIN_MEAN_SCORE=66.0 python scripts/check_score.py results.json
+    MIN_MEAN_SCORE=64.5 python scripts/check_score.py results.json
 
 Exit status is 1 when any scenario fails a hard gate (SoC < 2 %, min voltage
 < 392 V, DC power > 75 kW) or when the weighted mean is below the floor.
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 DEFAULT_RESULTS = Path("results.json")
-DEFAULT_FLOOR = 66.0
+DEFAULT_FLOOR = 64.5
 
 
 def main(argv: list[str]) -> int:

@@ -171,7 +171,7 @@ public reference data in `datasets/` exactly as the judges do:
 
 ```bash
 python test.py --strategy team_submission.py --data-dir datasets --json-out results.json
-MIN_MEAN_SCORE=60.25 python scripts/check_score.py results.json  # exit 1 below the floor
+MIN_MEAN_SCORE=64.5 python scripts/check_score.py results.json  # exit 1 below the floor
 ```
 
 ### Measured result on the public reference datasets
@@ -259,7 +259,7 @@ cd frontend && npm run build                              # typecheck + bundle
 GitHub Actions runs the same gates on every push (`.github/workflows/ci.yml`).
 The `score` job runs `test.py` and fails when any scenario trips a hard gate (SoC
 < 2 %, min voltage < 392 V, DC power > 75 kW) or when the weighted mean falls
-below `MIN_MEAN_SCORE` (60.25, the current mean minus half a point). The same job
+below `MIN_MEAN_SCORE` (64.5, the current 65.18 mean minus a margin). The same job
 also runs `scripts/stress_ir_sweep.py` at x1.00/x1.25 (no gate may fail on a
 worse pack) and `scripts/hid_replay_check.py` (no cue under braking, none inside
 a sub-40 m corner, none below the 90 km/h nominal arming speed, and at most one

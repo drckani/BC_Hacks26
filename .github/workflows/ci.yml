@@ -55,9 +55,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      # The harness needs the organiser files. datasets/ ships with the synthetic
-      # development set, whose track.csv has no lap_distance_m column, so the gate
-      # is skipped (with a warning) until the real CSVs are in place.
+      # datasets/ holds the official organiser CSVs, so the gates below normally
+      # run. The guard only skips them (with a warning) on a checkout whose
+      # track.csv lacks lap_distance_m, i.e. one holding just the synthetic set.
       - name: Is the organiser data present?
         id: data
         run: |
@@ -72,7 +72,7 @@ jobs:
         if: steps.data.outputs.official == 'true'
         env:
           # Raise this as the strategy improves. CI fails below this weighted mean.
-          MIN_MEAN_SCORE: "60.25"
+          MIN_MEAN_SCORE: "64.5"
         run: |
           python test.py --strategy team_submission.py --data-dir datasets \
             --plots-dir eval_plots --json-out results.json

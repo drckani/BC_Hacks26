@@ -7,7 +7,7 @@ PYTHONPATH := strategy:backend
 help:
 	@echo "make install  - create .venv and install Python dependencies"
 	@echo "make restart  - stop the API on :8000 and start the current one"
-	@echo "make data     - regenerate the reference datasets in datasets/"
+	@echo "make data     - generate OPTIONAL synthetic data in datasets_synthetic/ (datasets/ holds the official CSVs)"
 	@echo "make api      - run the FastAPI backend on :8000"
 	@echo "make web      - run the Vite cockpit on :3000"
 	@echo "make test     - run backend + strategy tests"

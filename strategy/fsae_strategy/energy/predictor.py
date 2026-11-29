@@ -29,9 +29,18 @@ from ..core.vehicle import clamp
 
 @dataclass(frozen=True, slots=True)
 class PredictorConfig:
-    #: Look-back horizon. ~8 laps of history smooths traffic and sensor noise
-    #: but still follows a genuine change of driving style within a lap or two.
-    window_s: float = 90.0
+    #: Look-back horizons. The window is measured in *distance*, and the time
+    #: cap is only a guard against a stopped car. A 90 s window was measured to
+    #: read the rate about 30 % high whenever the cue is active: every coast is
+    #: followed by a catch-up burst (the harness charges ref power plus 0.15x
+    #: the catch-up term), so any window shorter than a few laps is dominated by
+    #: those transients. Extrapolating that inflated slope 20 laps ahead invented
+    #: a 6-7 pp deficit that did not exist, which is exactly how a stint that had
+    #: 0.9 kWh to save coasted 1.6 kWh and finished at 30 % SoC instead of 13 %.
+    #: Averaged over ~4 laps the bursts cancel and the projection matches the
+    #: cumulative deviation the budget already trusts.
+    window_distance_m: float = 4_000.0
+    window_s: float = 400.0
     min_samples: int = 12
     #: Minimum observed span before extrapolating. A 2-second slope multiplied
     #: across a 20-minute stint turns quantisation noise into a fake emergency,
@@ -79,7 +88,10 @@ class LinearEnergyPredictor:
             self._start_distance_m = sample.total_distance_m
             self._total_laps = sample.total_laps
         self._history.append((sample.time_s, sample.cum_energy_kwh, sample.total_distance_m))
-        while self._history and sample.time_s - self._history[0][0] > cfg.window_s:
+        while self._history and (
+            sample.time_s - self._history[0][0] > cfg.window_s
+            or sample.total_distance_m - self._history[0][2] > cfg.window_distance_m
+        ):
             self._history.popleft()
 
         energy_per_m = self._blended_energy_per_metre()

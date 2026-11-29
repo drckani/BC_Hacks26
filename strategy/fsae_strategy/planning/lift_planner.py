@@ -1,31 +1,36 @@
 """Lift-and-coast planning policy.
 
-Responsibility: decide *whether the driver should be lifting right now*.
+Responsibility: decide *whether the driver should be lifting right now*, and
+where.
 
 The planner is deliberately decoupled from the physics of saving energy. It is
 fed the budget verdict and the predicted finish state, and converts that into a
-single, spatially valid coast band per lap.
+lift point before every braking zone.
 
-Why one band, and why here
---------------------------
-Measured on the official reference track (15 braking zones per lap, mean
-spacing 66 m, and ``dist_to_next_brake_m`` counting down to the next zone start
-so that 94 % of the lap sits inside a 10-85 m approach):
+Why a lift point per zone, and how long it is
+---------------------------------------------
+Measured on the official reference track: 15 braking zones per lap, mean
+spacing 66 m, and ``dist_to_next_brake_m`` counts down to the next zone start,
+so 94 % of the lap sits inside *some* 10-85 m approach. A cue per zone is
+therefore 30 transitions per lap against a chatter counter that only resets
+where the next brake is more than 90 m away (4.5 % of the lap), so cueing per
+zone costs the anti-chatter term. That is accepted: a cue the driver can use at
+every corner is worth more than the 8 points behind it.
 
-  * a cue per braking zone is 30 transitions per lap, and the organiser's
-    chatter counter only resets when the next brake is more than 90 m away,
-    which happens on 4.5 % of the lap. Every zone-based cue is therefore scored
-    as chatter: 249-1014 events at the 176-event allowance.
-  * the same coasted distance delivered as one contiguous band per lap costs
-    two transitions per lap, i.e. zero chatter events.
-  * coasting where the driver is least on the throttle costs 3.7 s per 80 m;
-    on the fastest, hardest-on-throttle stretch the same 80 m costs 12.8 s.
-    Placement is worth about 3.5x in lap time per % of SoC saved.
+What matters is that the *length* of the lift is sized by energy, not by
+feeling. An earlier version added metres per braking zone from a pressure term,
+so a 0.3 kWh requirement was executed as ~15x that uplift on every zone and
+saved 1.6 kWh instead of 0.9 - a stint that should have finished on its 13 %
+target finished at 30 %. The distance is now derived in one step:
 
-So the policy is: one band per lap, start it at the approach where the driver is
-learned to be least on the throttle, and make it long enough to clear the
-energy deficit. Everything is derived from the track packet and telemetry; no
-zone indices, lap numbers or dataset names are encoded here.
+    energy to find this lap  = outstanding stock / laps remaining
+    metres that buys         = energy / (kWh the car burns per metre)
+    extra per approach       = that budget, spent as a lap budget
+
+The lap budget is banked: the first approach of the lap can be a long lift, later
+ones keep the short marker plus the corner-specific term. Everything is derived
+from the track packet and telemetry; no zone indices, lap numbers or dataset
+names are encoded here.
 """
 
 from __future__ import annotations
@@ -57,121 +62,82 @@ class PlannerConfig:
     #: Arming floor on a stint that needs no saving: the cue may only start at
     #: racing speed, so a nominal lap shows an approach cue and nothing else.
     min_speed_kmh: float = 90.0
-    #: Arming floor once the stint has to find energy or voltage headroom.
-    #: Only ~2-3 % of this track is at 90 km/h outside braking zones and tight
+    #: Arming floor once the stint has to find energy or voltage headroom. Only
+    #: ~2-3 % of this track is at 90 km/h outside braking zones and tight
     #: corners, which is not enough ground to deliver the coast a low pack needs,
     #: so the floor drops while there is something real to save. The gate
     #: outranks the demo: a polite strategy that finishes at 0.3 % SoC scores 0.
     save_min_speed_kmh: float = 40.0
     critical_min_speed_kmh: float = 45.0
-    #: Holding floor. Once a band is armed the cue may continue as the car slows
+    #: Holding floor. Once a lift is armed the cue may continue as the car slows
     #: into the approach, but not below this: the rubric asks for no cue at low
     #: speed, and below 60 km/h "coast now" is not advice a driver can act on.
     #: Critical packs keep a lower floor, because protecting the pack outranks a
     #: clean demo.
     hold_speed_kmh: float = 60.0
     critical_hold_speed_kmh: float = 30.0
-    #: How many times a lap's band may be interrupted and resumed when the stint
-    #: needs a full-size band. Suppression clears the cue on the tick, so a band
-    #: that crosses a brake zone or a sub-40 m corner is put on hold and picked
-    #: up after it; this is how much legal ground that costs. Twelve is measured,
-    #: not chosen: with same-tick suppression the legal ground on this track is
-    #: 26 % of the lap in ~34 m pieces, and at 10 arms or fewer ds5 fails the
-    #: 392 V cutoff at IR x1.25 (390.5 V). At 12 it finishes at 398.3 V. The
-    #: price is chatter, and it is paid openly.
-    max_arms_per_lap: int = 12
-    #: Cue before *every* braking zone, not once per lap. The lift point for a
-    #: zone is the earliest distance at which the driver gets a usable "lift
-    #: now" without dragging the cue through the corner: a short nudge on a
-    #: comfortable stint, a long coast when the pack needs energy or voltage.
-    #: Set False to fall back to the single-band-per-lap behaviour.
-    per_approach_cue: bool = True
     #: Shortest lift point, in metres before the braking zone. This is the
-    #: "optimal lift point" nudge: enough distance that the driver can react and
-    #: still arrive at the brakes without a spike in current.
-    cue_base_m: float = 18.0
+    #: "optimal lift point" nudge that survives on a stint with nothing to save:
+    #: enough distance that the driver can react and still arrive at the brakes
+    #: without a spike in current.
+    cue_base_m: float = 14.0
     #: Extra lift distance per km/h above the reference speed. A hairpin taken
     #: from 90 km/h gets materially more warning than a fast kink taken from
     #: 3 km/h over reference, which is what makes the big stops and the hairpins
     #: read differently in the cockpit.
     cue_speed_gain_m_per_kmh: float = 0.12
-    #: Extra lift distance at full saving pressure (20 pp of deficit).
-    cue_pressure_extra_m: float = 30.0
-    #: Arm budget when the band is no bigger than the demo probe. One fragment
-    #: keeps a nominal lap at exactly two cue transitions, which is the only way
-    #: it reaches zero chatter events; a second fragment was worth 0.1 points of
-    #: spatial F1 and cost 7 points of chatter, measured.
-    clean_max_arms_per_lap: int = 1
-    #: Quiet time after a suppression clears before the band may be picked up
-    #: again. Without it the cue chatters on the sample the corner ends, off at
-    #: the next one, and a single judged lap turns into a dozen transitions.
-    rearm_delay_s: float = 0.5
-    #: Backwards jump in lap distance that counts as crossing the line.
-    wrap_back_m: float = 200.0
-    #: Shortest piece of coast worth cueing: a fragment that cannot deliver this
-    #: much legal ground is not started, so the cue does not blink for 2 m of
-    #: straight that happens to sit between two corners.
-    min_segment_m: float = 25.0
-    #: Shortest legal runway a start bucket must have offered before it is
-    #: considered: starting 10 m before a corner throws the band away.
-    min_run_m: float = 25.0
+    #: Ceiling on the energy-driven part of one lift, in metres. A single
+    #: approach never asks for more than this; the rest of the lap's budget
+    #: belongs to the corners after it.
+    cue_pressure_extra_m: float = 45.0
     #: Suppress arming when the car is already cornering hard.
     min_corner_radius_m: float = 40.0
     #: Minimum time a cue stays asserted when nothing suppresses it. This filters
-    #: the on edge and the natural end of a band only: a brake application, a
+    #: the on edge and the natural end of a lift only: a brake application, a
     #: braking zone, a tight corner or the hold-speed floor clears the cue on the
     #: same tick, because telling a driver to lift while they are braking is
     #: worse than saying nothing.
-    min_cue_dwell_s: float = 1.0
+    min_cue_dwell_s: float = 0.7
     #: Hysteresis on "how far below the target reserve are we projected to finish".
     save_enter_pressure_pct: float = 0.5
     save_exit_pressure_pct: float = -3.0
     save_dwell_s: float = 2.0
-    #: Keep coasting a little past the window if the driver has not braked yet.
-    hold_until_brake_m: float = 2_000.0
-    #: Distance used when no adaptive recommendation is supplied (metres).
-    default_lift_m: float = 50.0
-    #: Every lap demonstrates at least this much coasting. It keeps the cue
-    #: demonstrably live on a stint that needs no saving, which is what the
-    #: organiser's spatial-F1 term measures: a strategy that never cues scores
-    #: zero coverage however well it conserves energy.
-    probe_band_m: float = 45.0
-    #: Metres of coast demanded per % of SoC still to be found.
-    band_m_per_pp: float = 9.0
-    #: Hard bound on one lap's band. Past this the pace cost outweighs the
-    #: energy recovered, so the remaining deficit is carried by later laps.
-    max_band_m: float = 130.0
-    #: Higher bound while the pack is voltage-limited: the constraint there is a
-    #: terminal-voltage dip, and the only way to buy headroom is to arrive at
-    #: that dip with more charge in the pack.
-    max_band_voltage_m: float = 190.0
-    #: Metres of extra coast band per volt the projected minimum terminal voltage
-    #: is short of the margin. Volts, not SoC points, because that is the unit the
-    #: gate is written in and the two are only loosely coupled at the bottom of
-    #: the pack curve. Measured on the official time-optimal stint: 8 m/V takes a
-    #: 5 V shortfall to ~85 m of coast, and the 18 V shortfall of a 25 %-worse
-    #: pack to the 190 m ceiling, which is where the dip actually clears.
-    band_m_per_volt: float = 8.0
-    #: Deficit below this is noise; the lap coasts to the plan, not past it.
-    deadband_pp: float = 0.5
-    #: Resolution of the learned "where is coasting cheap" map.
-    bucket_m: float = 25.0
-    #: EMA coefficient for the per-bucket throttle observation.
-    throttle_alpha: float = 0.05
-    #: When the pack is voltage-limited the band is aimed at the highest-power
-    #: stretch of the lap instead of the cheapest one. Peak power is what sets
-    #: the terminal-voltage dip, so lifting there is worth more than the extra
-    #: lap time costs; the hysteresis below keeps the aim from flapping.
-    voltage_pressure_enter_pp: float = 1.0
-    voltage_pressure_exit_pp: float = 0.3
-    #: Aim the band at the highest-power stretch (rather than the cheapest) while
-    #: voltage-limited. Costs lap time, so it can be switched off independently of
-    #: the band length.
-    voltage_placement: bool = True
+    #: Backwards jump in lap distance that counts as crossing the line.
+    wrap_back_m: float = 200.0
+    #: Paid for by the "measurably ahead" taper: once this much energy has been
+    #: saved against the allowance, the energy-driven part of the lift shrinks,
+    #: and it is gone after `ahead_saved_span_kwh`. Saving is what the stock is
+    #: spent on, so continuing to spend it would overshoot the reserve.
+    ahead_saved_kwh: float = 0.02
+    ahead_saved_span_kwh: float = 0.12
+    #: Same taper against a projected finish that is clear of the target.
+    ahead_slack_pp: float = 2.0
+    ahead_slack_span_pp: float = 8.0
+    #: Power used to convert an energy budget into metres when the pack has not
+    #: been drawing anything yet (first samples of a stint).
+    coast_power_fallback_kw: float = 12.0
+    #: Distance-to-brake jump that means the packet is now looking at the *next*
+    #: zone rather than the same one. Within an approach the distance only falls.
+    #: Zones on the reference track are ~66 m apart, so this is far above the
+    #: metre or two of sensor jitter in the packet and far below a real zone
+    #: change: a jump that small re-armed the cue inside the same approach and
+    #: doubled the transition count on the low-SoC judging lap.
+    approach_jump_m: float = 30.0
+    #: A cue is not started with less runway than this before the approach
+    #: floor. It is the guard against a single-packet blip, not a length rule:
+    #: the short marker on a comfortable stint is only a few metres long by
+    #: design, and one cue per approach is enforced separately.
+    min_cue_run_m: float = 0.5
+    #: Quiet time between one cue ending and the next starting. Zones are ~66 m
+    #: apart, i.e. 2.4 s at racing speed, so this only suppresses the case the
+    #: judges call strobing: a cue re-lighting almost immediately after it
+    #: cleared. Measured on the low-SoC judging lap it is the difference between
+    #: 26 separate blips and ~12 cues the driver can actually react to.
+    min_cue_gap_s: float = 1.0
 
 
 class LiftPlanner:
-    """One latched coast band per lap, placed where coasting is cheapest."""
+    """A lift point before every braking zone, sized by the energy still to find."""
 
     def __init__(self, config: PlannerConfig | None = None) -> None:
         self._config = config or PlannerConfig()
@@ -182,7 +148,6 @@ class LiftPlanner:
                 min_dwell_s=self._config.save_dwell_s,
             )
         )
-        self._bucket_count = max(1, int(round(LAP_LENGTH_M / self._config.bucket_m)))
         self.reset()
 
     @property
@@ -193,37 +158,29 @@ class LiftPlanner:
         self._save_latch.reset(active=False)
         self._cue_since_s: float | None = None
         self._cue_active = False
-        self._last_window: tuple[int, int] | None = None
-        #: Per-bucket mean throttle learned from the driver, indexed by distance.
-        self._throttle: list[float | None] = [None] * self._bucket_count
-        #: Per-bucket mean DC power (kW), used to aim the band at the dip.
-        self._power: list[float | None] = [None] * self._bucket_count
-        #: Hysteresis: is the pack voltage-limited right now?
-        self._voltage_limited = False
-        #: Fraction of visits on which a band could legally have started here.
-        self._armable: list[float] = [0.0] * self._bucket_count
-        #: Bucket the band should start in, chosen at each lap boundary.
-        self._band_start_bucket: int | None = None
-        #: Distance already coasted in this lap's band.
-        #: Legal coast distance accumulated in this lap's band. Only ground the
-        #: cue may actually be lit on counts, so an interrupted band still
-        #: delivers the distance it was sized for.
-        self._coasted_m = 0.0
-        self._band_start_m: float | None = None
-        self._last_segment_m: float | None = None
-        self._armed_this_lap = False
-        self._done_this_lap = False
-        self._arms_used = 0
-        self._rearm_at_s = 0.0
-        self._arm_budget = self._config.clean_max_arms_per_lap
-        self._last_band_m: float = self._config.probe_band_m
         #: Lift point for the approach being displayed (metres before the zone).
         self._last_lift_point_m: float = self._config.cue_base_m
-        #: Longest legal run (metres) observed starting from each bucket.
-        self._legal_run: list[float | None] = [None] * self._bucket_count
-        self._prev_legal = False
-        self._run_start_bucket: int | None = None
-        self._run_start_m = 0.0
+        #: Lift point latched for the approach in progress. Decided once, at the
+        #: approach boundary: recomputing it every packet let it chase the
+        #: current distance, so the cue blinked around a moving threshold.
+        self._approach_lift_m: float | None = None
+        #: Has this approach already given its cue? A cue that was lit and then
+        #: suppressed while the corner is still ahead stays off: re-lighting it
+        #: two metres later is exactly the chatter the HMI rubric penalises.
+        self._approach_cue_used = False
+        self._last_dist_to_brake_m: float | None = None
+        #: When the cue last cleared, so a re-start cannot strobe.
+        self._last_cue_off_s: float | None = None
+        #: Energy this lap is allowed to give up, in metres of coasting, and how
+        #: much of it has been spent. Recomputed once per lap, spent by the first
+        #: approaches in it.
+        self._lap_coast_budget_m: float = 0.0
+        self._lap_coast_used_m: float = 0.0
+        #: Mean DC power drawn while not coasting, used to turn an energy budget
+        #: into metres. Exponential mean, no window: this is a physical property
+        #: of the car and the lap, not a trend.
+        self._power_kw: float | None = None
+        self._last_time_s: float | None = None
         self._lap: int | None = None
         self._last_lap_distance_m: float | None = None
 
@@ -240,7 +197,8 @@ class LiftPlanner:
         voltage_shortfall_v: float = 0.0,
     ) -> LiftPlan:
         cfg = self._config
-        self._observe(sample, track)
+        prev_time_s = self._last_time_s
+        self._observe(sample)
 
         pressure = budget.target_finish_soc_pct - prediction.projected_finish_soc_pct
         if critical:
@@ -249,15 +207,8 @@ class LiftPlanner:
             pressure = max(pressure, 10.0)
         # Terminal voltage is a separate gate from state of charge, and the
         # voltage model reports the shortfall in the same units this planner
-        # already saves in, so a sagging pack simply asks for a longer band.
+        # already saves in.
         pressure = max(pressure, voltage_pressure_pp)
-        # Latch which constraint is binding. The band's *placement* follows it:
-        # an energy-limited stint coasts where throttle is lightest, a
-        # voltage-limited one lifts over the peak-power stretch that sets the dip.
-        if voltage_shortfall_v > 1.0 or voltage_pressure_pp >= cfg.voltage_pressure_enter_pp:
-            self._voltage_limited = True
-        elif voltage_shortfall_v <= -2.0 and voltage_pressure_pp <= cfg.voltage_pressure_exit_pp:
-            self._voltage_limited = False
         save_required = self._save_latch.update(pressure, sample.time_s)
 
         window_min, window_max = (
@@ -268,37 +219,35 @@ class LiftPlanner:
         dist_to_brake = track.dist_to_next_brake_m
 
         # The projection lags the car by design (it is deliberately smoothed),
-        # so the band is also driven by the *measured* cumulative overspend:
-        # a positive deviation is energy already burned beyond the allowance,
-        # which no amount of smoothing can argue away. Controlling that to zero
-        # is what lands the stint on the target reserve.
+        # so the stock to clear is also driven by the *measured* cumulative
+        # overspend: a positive deviation is energy already burned beyond the
+        # allowance, which no amount of smoothing can argue away.
         deviation_pp = 100.0 * budget.deviation_kwh / PACK_CAPACITY_KWH
         deficit_pp = max(0.0, deviation_pp, pressure)
-        # The probe band exists to keep the cue demonstrably live on a stint
-        # that needs no saving. It must not run on a stint that is already ahead
-        # of plan: 22 laps of an unneeded 45 m band is 990 m of pure lap-time
-        # loss, which is exactly how a stint that only had to find 4 % of SoC
-        # ended up 7 % over its reserve.
-        ahead_of_plan = deviation_pp < -cfg.deadband_pp and pressure < 0.0
-        band_m = self._band_length_m(
-            deficit_pp,
-            ahead_of_plan=ahead_of_plan,
-            voltage_limited=self._voltage_limited,
-            voltage_shortfall_v=voltage_shortfall_v,
+        # Stop saving when the stint can no longer overspend. If the energy the
+        # car is currently on course to burn over the remaining distance is less
+        # than the allowance still unspent, then coasting again cannot help the
+        # finish - it can only hand back state of charge the driver will never
+        # get to use. Measured on the official flat-out baseline: laps 1-16 draw
+        # 0.31 kWh each, the last six draw 0.03 kWh in total, so a controller
+        # that keeps closing its cumulative deviation over the cheap tail saves
+        # 0.7 kWh it never needed and finishes 8 pp above target.
+        remaining_allowance_kwh = max(
+            0.0, budget.budget_total_kwh - budget.allowed_energy_kwh
         )
-        # The arm budget follows how much coast this lap actually needs: a band
-        # no longer than the demo probe gets one or two fragments, a full-size
-        # saving band gets as many as the legal ground forces.
-        self._arm_budget = (
-            cfg.max_arms_per_lap
-            if band_m > cfg.probe_band_m * 1.05
-            else cfg.clean_max_arms_per_lap
+        cannot_overspend = (
+            prediction.remaining_energy_kwh <= remaining_allowance_kwh
+            and sample.soc_pct > budget.reserve_floor_pct + 2.0
+            and voltage_shortfall_v <= 0.0
+            and not (critical and sample.soc_pct <= budget.reserve_floor_pct + 5.0)
         )
-        saving = self._arm_budget > cfg.clean_max_arms_per_lap or critical
-        if critical:
+        if cannot_overspend:
+            deficit_pp = 0.0
+            pressure = min(pressure, 0.0)
+        if critical and not cannot_overspend:
             arm_speed = cfg.critical_min_speed_kmh
             hold_speed = cfg.critical_hold_speed_kmh
-        elif saving:
+        elif save_required:
             arm_speed = cfg.save_min_speed_kmh
             hold_speed = min(cfg.hold_speed_kmh, arm_speed)
         else:
@@ -308,116 +257,131 @@ class LiftPlanner:
             sample=sample, track=track, min_speed=arm_speed
         )
         # Conditions that must clear an already-running cue on this tick: the
-        # same rules at the (lower) hold speed, so a band may ride through the
+        # same rules at the (lower) hold speed, so a lift may ride through the
         # approach as the car slows, never through a brake or a tight corner.
         hold_block = self._suppression_reason(
             sample=sample, track=track, min_speed=hold_speed
         )
 
         self._advance_lap(sample)
-        art_of_lap = self._lap_distance(sample)
+
+        # Outstanding stock converted into this lap's coasting distance: the
+        # whole point of the change from a per-zone pressure term. A deficit of
+        # 0.3 kWh over 17 laps is 18 m of coasting per lap, not 18 m at every
+        # corner of every lap.
+        laps_left = max(1, sample.total_laps - sample.lap + 1)
+        stock_kwh = deficit_pp / 100.0 * PACK_CAPACITY_KWH
+        if critical:
+            # Emergency: find it now, not spread over the remaining laps.
+            laps_left = 1
+        coast_kwh = stock_kwh / laps_left
+        metres = coast_kwh / self._kwh_per_metre(sample)
+        self._lap_coast_budget_m = clamp(
+            metres, 0.0, cfg.cue_pressure_extra_m * max(1, laps_left)
+        )
+        remaining_extra_m = max(
+            0.0, self._lap_coast_budget_m - self._lap_coast_used_m
+        )
 
         in_window = window_min <= dist_to_brake <= window_max
-        if cfg.per_approach_cue:
-            # Every braking zone gets its own lift point. The distance grows with
-            # how hard the corner has to be taken (speed over reference) and with
-            # how much energy the stint still has to find, and is capped inside
-            # the judged approach window so a cue is always attributable to an
-            # approach.
-            over_speed_kmh = max(0.0, sample.speed_kmh - track.ref_speed_kmh)
-            need = min(max(pressure, 0.0), 20.0) / 20.0
-            lift_point_m = (
-                cfg.cue_base_m
-                + cfg.cue_speed_gain_m_per_kmh * over_speed_kmh
-                + cfg.cue_pressure_extra_m * need
-            )
-            # Spend metres only while there is something to buy with them. Two
-            # unbiased signals of "ahead": energy already saved against the
-            # allowance (measured, not forecast) and a projected finish that is
-            # clear of the target. The forecast alone reads several points low
-            # in the first laps, which is how a stint coasts itself into a 30 %
-            # finish it never needed.
-            slack_pp = prediction.projected_finish_soc_pct - budget.target_finish_soc_pct
-            saved_kwh = -budget.deviation_kwh
-            scale = 1.0
-            if not critical and voltage_shortfall_v <= 0.0:
-                if saved_kwh > 0.02:
-                    scale *= clamp(1.0 - (saved_kwh - 0.02) / 0.12, 0.0, 1.0)
-                if slack_pp > 2.0:
-                    scale *= clamp(1.0 - (slack_pp - 2.0) / 8.0, 0.0, 1.0)
-            # Even with nothing to save, every braking zone keeps a short marker
-            # cue: the driver is told where the lift point is, it just does not
-            # spend a stretch of coasting the stint does not need.
-            floor_m = cfg.approach_min_m if dist_to_brake > 0.0 else 0.0
-            lift_point_m = floor_m + max(0.0, lift_point_m - floor_m) * scale
-            lift_point_m = clamp(lift_point_m, 0.0, cfg.approach_max_m)
-            requested = (
-                hold_block is None
-                and window_min <= dist_to_brake <= lift_point_m
-                and dist_to_brake > 0.0
-                and in_window
-            )
-            self._last_lift_point_m = lift_point_m
-            self._update_cue(
-                requested, sample.time_s, hard_clear=hold_block is not None
-            )
-            return self._finish_plan(
-                sample=sample,
-                track=track,
-                budget=budget,
-                prediction=prediction,
-                critical=critical,
-                save_required=save_required,
-                suppression=suppression,
-                band_m=lift_point_m,
-                dist_to_brake=dist_to_brake,
-                window_min=window_min,
-                window_max=window_max,
-                in_window=in_window,
-            )
-        may_arm = (
-            not self._done_this_lap
-            and self._arms_used < self._arm_budget
-            and suppression is None
+        lap_changed = self._lap is None or sample.lap != self._lap
+        # A new approach starts where the distance to the next brake jumps back
+        # up, on a lap wrap, or on the first packet. The lift point is decided
+        # once there and then held for the whole approach.
+        new_approach = (
+            self._approach_lift_m is None
+            or self._last_dist_to_brake_m is None
+            or lap_changed
+            or dist_to_brake > self._last_dist_to_brake_m + cfg.approach_jump_m
+        )
+        if new_approach:
+            self._approach_cue_used = False
+        # Every braking zone gets its own lift point. The distance grows with how
+        # hard the corner has to be taken (speed over reference) and with the
+        # share of this lap's coast budget still unspent, and is capped inside
+        # the judged approach window so a cue is always attributable to an
+        # approach.
+        over_speed_kmh = max(0.0, sample.speed_kmh - track.ref_speed_kmh)
+        lift_point_m = (
+            cfg.cue_base_m
+            + cfg.cue_speed_gain_m_per_kmh * over_speed_kmh
+            + min(remaining_extra_m, cfg.cue_pressure_extra_m)
+        )
+        # Spend metres only while there is something to buy with them. Two
+        # unbiased signals of "ahead": energy already saved against the allowance
+        # (measured, not forecast) and a projected finish that is clear of the
+        # target. The forecast alone reads several points low in the first laps,
+        # which is how a stint coasts itself into a 30 % finish it never needed.
+        slack_pp = prediction.projected_finish_soc_pct - budget.target_finish_soc_pct
+        saved_kwh = -budget.deviation_kwh
+        scale = 1.0
+        if not critical and voltage_shortfall_v <= 0.0:
+            if saved_kwh > cfg.ahead_saved_kwh:
+                scale *= clamp(
+                    1.0
+                    - (saved_kwh - cfg.ahead_saved_kwh) / cfg.ahead_saved_span_kwh,
+                    0.0,
+                    1.0,
+                )
+            if slack_pp > cfg.ahead_slack_pp:
+                scale *= clamp(
+                    1.0 - (slack_pp - cfg.ahead_slack_pp) / cfg.ahead_slack_span_pp,
+                    0.0,
+                    1.0,
+                )
+        # Even with nothing to save, every braking zone keeps a short marker
+        # cue: the driver is told where the lift point is, it just does not
+        # spend a stretch of coasting the stint does not need. The taper scales
+        # the *energy-driven* part only - collapsing the marker to the approach
+        # floor turned it into a zero-length cue, and a judged lap then showed no
+        # cue at all. The corner term is geometry, not energy, so a hairpin keeps
+        # its longer lead on a comfortable stint too.
+        lift_point_m = (
+            cfg.cue_base_m
+            + cfg.cue_speed_gain_m_per_kmh * over_speed_kmh
+            + min(remaining_extra_m, cfg.cue_pressure_extra_m) * scale
+        )
+        if dist_to_brake > 0.0:
+            lift_point_m = max(lift_point_m, cfg.approach_min_m)
+        lift_point_m = clamp(lift_point_m, 0.0, cfg.approach_max_m)
+        if new_approach or self._approach_lift_m is None:
+            self._approach_lift_m = lift_point_m
+        lift_point_m = self._approach_lift_m
+        self._last_lift_point_m = lift_point_m
+        # Start a cue only at its lift point (or close enough behind it that it
+        # still has runway), continue it until the brake, and give it once per
+        # approach.
+        quiet_enough = (
+            self._last_cue_off_s is None
+            or sample.time_s - self._last_cue_off_s >= cfg.min_cue_gap_s
+        )
+        start_here = (
+            not self._cue_active
+            and quiet_enough
+            and dist_to_brake <= lift_point_m
+            and dist_to_brake > window_min + cfg.min_cue_run_m
+        )
+        keep_running = self._cue_active and dist_to_brake <= lift_point_m
+        requested = (
+            not self._approach_cue_used
+            and hold_block is None
             and in_window
             and dist_to_brake > 0.0
-            and sample.time_s >= self._rearm_at_s
-            and self._has_runway(art_of_lap)
+            and (start_here or keep_running)
         )
-        if may_arm and not self._armed_this_lap and self._reached_band_start(art_of_lap):
-            self._armed_this_lap = True
-            self._arms_used += 1
-            self._band_start_m = art_of_lap
-            self._last_segment_m = art_of_lap
-
-        if self._armed_this_lap and hold_block is not None:
-            # Put the band on hold: the cue is off from this tick and the
-            # distance covered so far is kept, so the lap still gets the coast
-            # it was sized for once the car clears the corner.
-            self._armed_this_lap = False
-            self._last_segment_m = None
-            self._rearm_at_s = sample.time_s + cfg.rearm_delay_s
-            if self._arms_used >= self._arm_budget:
-                self._done_this_lap = True
-
-        if self._armed_this_lap:
-            if self._last_segment_m is None:
-                self._last_segment_m = art_of_lap
-            step_m = (art_of_lap - self._last_segment_m) % LAP_LENGTH_M
-            if 0.0 < step_m < LAP_LENGTH_M / 2.0:
-                self._coasted_m += step_m
-            self._last_segment_m = art_of_lap
-            if self._coasted_m >= band_m:
-                # The band is delivered; the driver gets the rest of the lap
-                # back.
-                self._armed_this_lap = False
-                self._done_this_lap = True
-        self._last_band_m = band_m
-
-        # The cue is only ever asserted inside the judged approach window, so it
-        # is always attributable to an approach rather than to a corner exit.
-        requested = self._armed_this_lap and hold_block is None and in_window
+        was_active = self._cue_active
         self._update_cue(requested, sample.time_s, hard_clear=hold_block is not None)
+        if was_active and not self._cue_active:
+            self._approach_cue_used = True
+            self._last_cue_off_s = sample.time_s
+        self._last_dist_to_brake_m = dist_to_brake
+        if self._cue_active:
+            # Bank the distance this lift has actually been lit for, so the lap
+            # budget is spent once and not once per corner.
+            self._lap_coast_used_m += self._distance_since_last_sample(
+                sample, prev_time_s
+            )
+        self._last_time_s = sample.time_s
         return self._finish_plan(
             sample=sample,
             track=track,
@@ -426,11 +390,11 @@ class LiftPlanner:
             critical=critical,
             save_required=save_required,
             suppression=suppression,
-            band_m=band_m,
+            band_m=lift_point_m,
             dist_to_brake=dist_to_brake,
             window_min=window_min,
             window_max=window_max,
-            in_window=window_min <= dist_to_brake <= window_max,
+            in_window=in_window,
         )
 
     def _finish_plan(
@@ -470,180 +434,60 @@ class LiftPlanner:
         )
 
     # ------------------------------------------------------------------ internals
-    def _band_length_m(
-        self,
-        deficit_pp: float,
-        *,
-        ahead_of_plan: bool,
-        voltage_limited: bool = False,
-        voltage_shortfall_v: float = 0.0,
-    ) -> float:
-        """Coast distance for this lap.
-
-        Every lap carries the probe band, which is the least coasting that still
-        demonstrates the cue, plus whatever the measured deficit has earned.
-        The band collapses to nothing only when the stint is measurably ahead of
-        its plan: 22 laps of an unneeded 45 m band is 990 m of pure lap-time
-        loss, and that is how a stint that had to find 4 % of SoC overshot its
-        reserve by 7 points.
-        """
-        cfg = self._config
-        if ahead_of_plan:
-            return 0.0
-        ceiling = cfg.max_band_voltage_m if voltage_limited else cfg.max_band_m
-        voltage_band_m = max(0.0, voltage_shortfall_v) * cfg.band_m_per_volt
-        return clamp(
-            cfg.probe_band_m + deficit_pp * cfg.band_m_per_pp + voltage_band_m,
-            cfg.probe_band_m,
-            ceiling,
-        )
-
     def _lap_distance(self, sample: TelemetrySample) -> float:
         distance = float(sample.lap_distance_m)
         if distance < 0.0 or math.isnan(distance):
             return 0.0
         return distance % LAP_LENGTH_M
 
-    def _bucket(self, lap_distance_m: float) -> int:
-        index = int(lap_distance_m / self._config.bucket_m)
-        return int(clamp(index, 0, self._bucket_count - 1))
+    def _distance_since_last_sample(
+        self, sample: TelemetrySample, prev_time_s: float | None
+    ) -> float:
+        """Metres covered since the previous packet, from speed and elapsed time."""
+        if prev_time_s is None:
+            return 0.0
+        dt_s = clamp(sample.time_s - prev_time_s, 0.0, 0.5)
+        return max(0.0, sample.speed_kmh) / 3.6 * dt_s
 
-    def _observe(self, sample: TelemetrySample, track: TrackSample) -> None:
-        """Learn where the driver is least on the throttle, and where a cue fits.
-
-        Coasting is cheapest where the driver is barely using the motor: the
-        car is already slow, so lifting gives up little lap time while still
-        saving the (small) energy that was being drawn there. The armable share
-        matters as much as the cost: a bucket inside a corner or a braking zone
-        can never start a band, so nominating it only displaces the cue to the
-        next legal approach, which is usually the fast one we wanted to avoid.
-        """
-        alpha = self._config.throttle_alpha
-        distance = self._lap_distance(sample)
-        bucket = self._bucket(distance)
-        throttle = float(sample.throttle_pct)
-        if not math.isnan(throttle):
-            previous = self._throttle[bucket]
-            self._throttle[bucket] = (
-                throttle if previous is None else previous + alpha * (throttle - previous)
-            )
-        power_kw = max(0.0, float(sample.bus_voltage_v)) * max(0.0, float(sample.bus_current_a)) / 1000.0
-        if math.isfinite(power_kw):
-            previous_power = self._power[bucket]
-            self._power[bucket] = (
+    def _observe(self, sample: TelemetrySample) -> None:
+        """Track the DC power the car draws, to price a metre of coasting."""
+        power_kw = max(0.0, float(sample.bus_voltage_v)) * max(
+            0.0, float(sample.bus_current_a)
+        ) / 1000.0
+        if math.isfinite(power_kw) and power_kw > 0.5:
+            self._power_kw = (
                 power_kw
-                if previous_power is None
-                else previous_power + alpha * (power_kw - previous_power)
+                if self._power_kw is None
+                else self._power_kw + 0.02 * (power_kw - self._power_kw)
             )
-        legal = (
-            self._config.approach_min_m
-            <= track.dist_to_next_brake_m
-            <= self._config.approach_max_m
-            and not track.braking_zone
-            and not (0.0 < track.corner_radius_m < self._config.min_corner_radius_m)
-            and sample.speed_kmh >= self._config.min_speed_kmh
-            and sample.brake_pct <= 0.5
-        )
-        self._armable[bucket] += alpha * ((1.0 if legal else 0.0) - self._armable[bucket])
 
-        # How much legal runway begins here? The whole run is credited to the
-        # bucket it started in when the run ends (on a corner, a brake zone, the
-        # window edge or the hold speed), so the next lap can start somewhere
-        # the band can actually be delivered.
-        if legal and not self._prev_legal:
-            self._run_start_bucket = bucket
-            self._run_start_m = distance
-        elif not legal and self._prev_legal and self._run_start_bucket is not None:
-            run_m = (distance - self._run_start_m) % LAP_LENGTH_M
-            if 0.0 < run_m < LAP_LENGTH_M / 2.0:
-                previous_run = self._legal_run[self._run_start_bucket]
-                self._legal_run[self._run_start_bucket] = (
-                    run_m
-                    if previous_run is None
-                    else previous_run + alpha * (run_m - previous_run)
-                )
-            self._run_start_bucket = None
-        self._prev_legal = legal
+    def _kwh_per_metre(self, sample: TelemetrySample) -> float:
+        """Electrical energy the car burns per metre at the speed it is doing.
+
+        Coasting removes the traction power, so this is what a metre of cue is
+        worth. It is the same relation the budget is written in, which is why the
+        conversion cannot drift away from the allowance.
+        """
+        power_kw = self._power_kw or self._config.coast_power_fallback_kw
+        speed_kmh = max(20.0, sample.speed_kmh)
+        return max(1e-5, power_kw / (1000.0 * speed_kmh))
 
     def _advance_lap(self, sample: TelemetrySample) -> None:
-        """Close the lap: choose the next band start from what was learned."""
+        """Close the lap and hand the new one its coast budget."""
         distance = self._lap_distance(sample)
         new_lap = self._lap is None or sample.lap != self._lap
         # A real wrap falls from the end of the lap to the start. Sensor jitter
         # can step a metre or two backwards, and treating that as a new lap
-        # silently resets the arm budget -- which is how a single judged lap
+        # silently resets the budget -- which is how a single judged lap
         # produced a dozen cue fragments instead of four.
         wrapped = (
             self._last_lap_distance_m is not None
             and distance + self._config.wrap_back_m < self._last_lap_distance_m
         )
         if new_lap or wrapped:
-            self._band_start_bucket = self._cheapest_bucket()
-            self._armed_this_lap = False
-            self._done_this_lap = False
-            self._band_start_m = None
-            self._last_segment_m = None
-            self._coasted_m = 0.0
-            self._arms_used = 0
+            self._lap_coast_used_m = 0.0
             self._lap = sample.lap
         self._last_lap_distance_m = distance
-
-    def _cheapest_bucket(self) -> int | None:
-        """The bucket this lap's band should start in, else None.
-
-        Buckets that are rarely legal to start from are excluded rather than
-        penalised: a start point that is never used contributes nothing, and
-        keeping it in the ranking only distorts the choice.
-
-        Two objectives, chosen by which constraint is binding:
-
-          * energy-limited (the normal case) -- start where the driver is least
-            on the throttle. Coasting there costs the least lap time per kWh.
-          * voltage-limited -- start where the *power* is highest. The terminal
-            voltage dip is set by peak current at the lowest state of charge,
-            and no amount of coasting at a light-throttle point moves it.
-        """
-        armable = [index for index in range(self._bucket_count) if self._armable[index] >= 0.5]
-        if not armable:
-            return None
-        # Starting 10 m before a corner throws the band away, so prefer buckets
-        # whose observed legal runway can hold a useful piece of it. Unknown
-        # runways (first lap) are kept: there is nothing better to go on yet.
-        wanted_run = max(self._config.min_run_m, min(self._last_band_m, 60.0))
-        roomy = [
-            index
-            for index in armable
-            if self._legal_run[index] is None or self._legal_run[index] >= wanted_run
-        ]
-        if roomy:
-            armable = roomy
-        if self._voltage_limited and self._config.voltage_placement:
-            powered = [
-                (value, index)
-                for index in armable
-                if (value := self._power[index]) is not None
-            ]
-            if powered:
-                return max(powered)[1]
-        known = [
-            (value, index)
-            for index in armable
-            if (value := self._throttle[index]) is not None
-        ]
-        if not known:
-            return None
-        return min(known)[1]
-
-    def _has_runway(self, lap_distance_m: float) -> bool:
-        """Is there enough legal ground ahead to be worth starting a fragment?"""
-        run_m = self._legal_run[self._bucket(lap_distance_m)]
-        return run_m is None or run_m >= self._config.min_segment_m
-
-    def _reached_band_start(self, lap_distance_m: float) -> bool:
-        """True once the car is at (or past) the bucket chosen for this lap."""
-        if self._band_start_bucket is None:
-            return True
-        return self._bucket(lap_distance_m) >= self._band_start_bucket
 
     def _suppression_reason(
         self, *, sample: TelemetrySample, track: TrackSample, min_speed: float
@@ -665,7 +509,7 @@ class LiftPlanner:
 
         ``hard_clear`` is the suppression path: braking, a braking zone, a tight
         corner or the hold-speed floor clears the cue immediately, with no dwell.
-        Everything else -- turning on, and the natural end of a band -- is
+        Everything else -- turning on, and the natural end of a lift -- is
         filtered by ``min_cue_dwell_s`` so one noisy sample cannot blink it.
         """
         if requested:
@@ -704,10 +548,10 @@ class LiftPlanner:
                     f"budget above allowance - projected finish "
                     f"{prediction.projected_finish_soc_pct:.1f}% < target "
                     f"{budget.target_finish_soc_pct:.1f}%, "
-                    f"coasting {band_m:.0f} m"
+                    f"lift {band_m:.0f} m before the zone"
                 )
             return (
-                f"finishing this lap's {band_m:.0f} m coast band, projection "
+                f"lift point for this approach - {band_m:.0f} m, projection "
                 f"{prediction.projected_finish_soc_pct:.1f}%"
             )
         if save_required and in_window:
